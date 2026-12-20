@@ -1,0 +1,21 @@
+name: ci
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+      # Happy path: diverse dog breeds, ages, sexes, and occlusion scenarios — every packet graded.
+      - run: python -m barkgate seed data
+      - run: python -m barkgate demo data --out out/run
+      - run: python -m barkgate check-dir out/run --data data
+      # The refusal is the assertion: every counterexample MUST fail, each for its own rule.
+      - run: python -m barkgate counterexamples out/cx --data data
+      - run: "! python -m barkgate check-dir out/cx --data data"
+      # Verify the GitHub Pages replay matches current code and no secrets exist in .env.example.
+      - run: python scripts/build_site.py --check

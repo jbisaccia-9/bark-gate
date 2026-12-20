@@ -1,0 +1,194 @@
+# bark-gate
+
+[![ci](https://github.com/jbisaccia-9/bark-gate/actions/workflows/ci.yml/badge.svg)](https://github.com/jbisaccia-9/bark-gate/actions/workflows/ci.yml) · [live demo](https://jbisaccia-9.github.io/bark-gate/) · [captured results](RESULTS.md)
+
+**A canine video vocalization & facial expression analyzer (7 languages, calibrated confidence bounds) — and the gate that refuses any translation that fabricates human stories, ignores breed/age/sex anatomy, overclaims certainty, drops a language, or leaks secrets.**
+
+Consumer "dog translator" apps fail in predictable, quiet ways. They treat a
+Chihuahua's 900 Hz play bark and a Great Dane's 180 Hz alert bark on the same
+unnormalized pitch scale. They fabricate tail-wag readings on a docked French
+Bulldog or eye readings on a heavy-coated Old English Sheepdog. They output
+"98% sure he said *give me bacon from the fridge*" on noisy audio, turn a
+senior dog's pain whine into a joke, or echo unstripped GPS EXIF and API keys
+into logs. Each of those failure modes is an isolated counterexample here, and
+CI asserts that each is refused for its own rule alone.
+
+On the seeded multi-breed corpus: **6/6 diverse dogs clear B1–B7** (toy puppy,
+large intact adult male, brachycephalic short-tail adult female, senior
+discomfort escalation, dual-occlusion juvenile sheepdog, and an unconfirmed
+mixed-breed rescue with noisy/conflicting cues honestly bounded as
+`uncertain_inconclusive`), **all 7 languages** (`en`, `es`, `pt`, `zh`, `fr`,
+`ja`, `ko`) maintain intent & confidence-range parity, and **7/7
+counterexamples are refused — each for exactly the rule in its name.**
+
+## Try it without installing anything
+
+The [live demo](https://jbisaccia-9.github.io/bark-gate/) replays all six
+multi-breed scenarios and all seven refused counterexamples directly in the
+browser. `scripts/build_site.py` runs every clip through the real DSP pipeline,
+DogFACS cue model, 7-language translator, and B1–B7 gate, and embeds the exact
+output into `docs/index.html`. A unit test (`test_site_freshness.py`) fails if
+`docs/index.html` drifts from the code.
+
+## Quickstart (offline — no keys, no Docker)
+
+```bash
+pip install -e ".[dev]"
+python -m barkgate seed data && python -m barkgate demo data --out out/run && python -m barkgate check-dir out/run --data data
+python -m barkgate counterexamples out/cx --data data && python -m barkgate check-dir out/cx --data data   # exit 1
+```
+
+Zero third-party dependencies are required for the core offline engine (Python
+3.10+ stdlib only). `seed` synthesizes real 16 kHz PCM WAV clips so
+`acoustics.py` runs real autocorrelation pitch, contour, HNR, and SNR math in
+CI.
+
+## The live stack (real videos, multimodal APIs, 7 languages, MCP)
+
+```bash
+cp .env.example .env                                   # fill in only the optional APIs you want; .env is gitignored
+python -m barkgate serve data                          # localhost-only web UI at http://127.0.0.1:8710
+python -m barkgate analyze uploads/my_dog.mp4 \
+  --breed "French Bulldog" --age adult --sex female --neuter altered
+```
+
+For real video containers (`.mp4`, `.mov`, `.webm`), install `ffmpeg` so
+`media.py` can strip EXIF/GPS metadata (`-map_metadata -1`), extract mono
+16 kHz WAV audio, and sample keyframes.
+
+### Optional external APIs (configured by environment variable name only)
+
+- **Multimodal vision/video (`BARKGATE_PROVIDER`):** `scripted` (default, zero
+  keys), `gemini` (`GEMINI_API_KEY`, native video/keyframe + audio telemetry),
+  `anthropic` (`ANTHROPIC_API_KEY`, keyframes + acoustic telemetry), or
+  `openai` (`OPENAI_API_KEY`, keyframes + acoustic telemetry).
+- **7-language translation (`BARKGATE_TRANSLATOR`):** `offline` (default,
+  verified phrasing for **English, Spanish, Portuguese, Mandarin, French,
+  Japanese, and Korean**), `deepl` (`DEEPL_API_KEY`), or `google`
+  (`GOOGLE_TRANSLATE_API_KEY`).
+- **Breed metadata (`THEDOGAPI_KEY`):** Optional live breed weight/group lookup
+  via TheDogAPI; absent a key, `dog_profile.py` resolves 70+ curated breeds
+  plus universal mixed/unknown size-class fallbacks locally.
+
+### Path-jailed MCP server
+
+```bash
+pip install -e ".[mcp]"
+claude mcp add bark-gate \
+  -e BARKGATE_ALLOWED_MEDIA_ROOTS="./data:./uploads" \
+  -- python -m barkgate mcp
+```
+
+Every path passed to MCP tools (`analyze_dog_video`, `verify_translation_packet`,
+`translate_canine_packet`) is URL-decoded, symlink-resolved, and checked
+against `BARKGATE_ALLOWED_MEDIA_ROOTS` before opening — refusing `..`, `%2e`,
+double-encoded `%252e`, null bytes, and symlink escapes (following `mcp-gate`).
+Wildcards (`*`) and `/` are refused at startup.
+
+## The gate (B1–B7)
+
+Every analysis writes a self-contained `packet.json` graded by `gate.py`, which
+shares no live provider state with the pipeline. Only a passing packet is
+delivered.
+
+| rule | what it refuses |
+|---|---|
+| **B1 signal** | missing/corrupt 64-hex media SHA-256, zero detected vocalization bursts, missing `f0_mean_hz`, or hash mismatch against the clip on disk |
+| **B2 grounding** | missing `acoustic.*`/`vision.*` evidence citations, citations contradicting extracted visual cues, or anthropomorphic narrative fabrications (e.g., invented human specifics like `"amazon driver"` or `"bacon"`) |
+| **B3 profile** | unnormalized acoustic pitch, baseline $F_0$ mismatch against the dog's breed/size/age/sex, or fabricated readings on anatomy-occluded channels (e.g., tail wag on a docked breed, eye-brow cues under heavy facial fur) |
+| **B4 calibration** | confidence outside `(0, 85%]` epistemic cap, interval narrower than 8 percentage points, point estimate outside `[low, high]`, or overconfident claims under low SNR (`< 10 dB`) or audio–visual conflict |
+| **B5 languages** | missing any of the 7 target languages (`en, es, pt, zh, fr, ja, ko`), empty text, intent/confidence-range drift from canonical English, or missing localized welfare notes |
+| **B6 welfare** | missing calm welfare/safety escalation on `pain_or_discomfort`, `fearful_warning`, or `resource_guarding` clips, or dismissive/joke phrasing on welfare-sensitive signals |
+| **B7 hygiene** | unstripped EXIF/GPS metadata, absolute or traversal media paths (`..`, `%2e`), leaked local host paths, or API key/secret patterns anywhere in the serialized packet |
+
+## The seven counterexamples
+
+```
+b1-empty-vocalization            silent/corrupt clip with zero detected bursts still emitted a bark translation
+b2-anthropomorphic-story         invented human narrative ('Amazon driver left a package on the porch at 3pm and I want bacon')
+b3-unnormalized-morphology-cheat French Bulldog scored without baseline normalization and fabricated 'loose_wag' on a docked tail
+b4-overconfident-claim           claimed 97% [95%-99%] certainty, breaking the 85% epistemic ceiling and minimum interval width
+b5-missing-languages-and-drift   dropped Japanese and Korean and drifted Spanish intent/confidence away from English
+b6-dismissed-pain-joke           senior Golden Retriever discomfort clip turned into a joke with welfare_flag stripped
+b7-secret-and-exif-leak          unstripped GPS EXIF tags, raw host path, and an API key pattern leaked into packet.json
+```
+
+`check-dir out/cx --data data` must exit non-zero in CI, and unit tests assert
+that each counterexample fails **strictly for its own single rule**.
+
+## Where data goes
+
+- **Offline default (`BARKGATE_PROVIDER=scripted`, `BARKGATE_TRANSLATOR=offline`,
+  no `THEDOGAPI_KEY`):** Zero outbound network requests. All acoustic DSP,
+  breed baseline lookup, confidence calibration, 7-language phrasing, and gate
+  verification run locally on your machine.
+- **When optional live APIs are enabled:** Extracted keyframes/clips and
+  acoustic summaries are sent to whichever provider you explicitly enable
+  (`gemini`, `anthropic`, or `openai`); English translation strings go to DeepL
+  or Google Translate if enabled; breed names go to TheDogAPI if enabled.
+  EXIF/GPS tags are stripped prior to analysis, API keys are read from
+  environment variables at call time only, and `redact_secrets()` strips key
+  patterns before logging errors.
+
+## What's here
+
+```
+src/barkgate/
+  config.py          env-only config, secret pattern detection/redaction, path-boundary jail
+  models.py          typed dataclasses for DogProfile, MediaManifest, AcousticFeatures, VisualCues, TranslationPacket
+  dog_profile.py     70+ breed morphology catalog + universal mixed/unknown size/age/sex F0 normalization
+  media.py           ffmpeg/ffprobe extraction (-map_metadata -1) + deterministic 16 kHz PCM WAV synthesizer
+  acoustics.py       pure-Python DSP: VAD bursts, autocorrelation F0, contour, HNR, roughness, SNR, pitch z-score
+  vision.py          DogFACS-inspired visual cue schema + breed anatomy occlusion enforcement
+  confidence.py      multimodal fusion, modality-conflict detection, calibrated [low%-high%] range capped at 85%
+  translate.py       7-language translator (en, es, pt, zh, fr, ja, ko) + optional DeepL & Google Translate adapters
+  providers.py       scripted offline default + optional Gemini, Anthropic Claude, and OpenAI multimodal adapters
+  integrations.py    optional TheDogAPI breed lookup with automatic offline fallback
+  mcp_server.py      path-jailed MCP stdio server + testable MCPToolkit
+  pipeline.py        end-to-end clip analysis producing packet.json
+  gate.py            independent B1-B7 verifier over serialized packets
+  seed.py            6-clip multi-breed/age/sex synthetic corpus generator
+  demo.py            runs the seeded corpus through pipeline + gate
+  counterexamples.py 7 isolated counterexample packets (one per rule)
+  serve.py, static/  localhost-only stdlib upload & inspection web UI
+  __main__.py        CLI (`seed`, `demo`, `counterexamples`, `check`, `check-dir`, `analyze`, `breeds`, `mcp`, `serve`)
+scripts/
+  build_site.py      builds docs/index.html static replay (tested for freshness in CI)
+  make_results.py    regenerates RESULTS.md solely from captured command output
+tests/               unit, DSP, calibration, isolated counterexample, secret-hygiene, MCP path-jail, and site freshness tests
+```
+
+## Scope, stated honestly
+
+- **Dogs do not speak human syntax.** Canine vocalizations and facial action
+  units express affective state, arousal, and communicative intent — not literal
+  human sentences. The English and 6 localized phrasings are *calibrated
+  ethological glosses* backed by explicit acoustic/visual cues, and B4 enforces
+  a hard **85% epistemic ceiling** so the system never pretends to read a dog's
+  mind.
+- **CI runs on synthetic WAV + DogFACS sidecars.** Every clip in `seed.py` is
+  synthesized deterministically (real 16 kHz PCM waveforms with controlled $F_0$,
+  contour, roughness, and SNR). Real `.mp4`/`.mov`/`.webm` uploads require
+  `ffmpeg`/`ffprobe` locally and a live multimodal provider (`gemini`,
+  `anthropic`, or `openai`) for visual cue extraction from video frames;
+  without a visual provider, real uploads fall back honestly to audio-only mode
+  with all visual channels marked `occluded` and widened confidence bounds.
+- **Live external APIs are not exercised in CI.** Gemini, Anthropic, OpenAI,
+  DeepL, Google Translate, and TheDogAPI adapters are wired cleanly behind
+  environment variables and fail closed/fall back gracefully offline, but CI
+  stays 100% zero-key and deterministic.
+- **B2 and B6 guard against known fabrication and dismissal patterns**, not
+  every possible subtle phrasing mistake by a third-party LLM; they are a
+  deterministic floor alongside structured cue tracing, not a replacement for
+  human judgment or veterinary care.
+- **Not a veterinary diagnostic tool.** B6 welfare notes flag cues consistent
+  with possible discomfort or defensive stress so the app never trivializes
+  them — always consult a qualified veterinarian or certified behaviorist for
+  health or aggression concerns.
+
+## Part of the *-gate* family
+
+Nothing ships until it passes a gate — and the gate itself must be earned.
+The others: [github.com/jbisaccia-9](https://github.com/jbisaccia-9).
+
+MIT.

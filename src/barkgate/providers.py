@@ -1,0 +1,254 @@
+"""Pluggable multimodal vision/video analysis providers.
+
+Supported providers:
+- scripted (default, zero-key offline): uses video sidecar visual cues or deterministic fallback
+- gemini: Google Gemini API (native video + audio multimodal analysis)
+- anthropic: Anthropic Claude Messages API (keyframes + acoustic telemetry)
+- openai: OpenAI Chat Completions Vision API (keyframes + acoustic telemetry)
+
+API keys are read from os.environ at call time only and never copied into packets or logs.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from .config import AppConfig, redact_secrets
+from .models import AcousticFeatures, DogProfile, VisualCues
+from .vision import build_visual_cues
+
+EXTRACTION_PROMPT = """Analyze this dog's facial expression, ear position, eye/brow tension, mouth/muzzle, posture, and tail across the provided frames/video.
+Return ONLY valid JSON with these exact keys and allowed enum values:
+{
+  "ears": "forward_erect | relaxed | pinned_back | rotated | occluded",
+  "eyes_brow": "soft_blinking | hard_stare | whale_eye | inner_brow_raise | squinting_pain | occluded",
+  "mouth_muzzle": "relaxed_open | play_grin | tense_closed | lip_curl_snarl | lip_lick_yawn | occluded",
+  "posture": "play_bow | stiff_forward | neutral_loose | crouched_back | hunched_guarding | occluded",
+  "tail": "loose_wag | high_stiff | tucked_low | rapid_low_wag | neutral | occluded",
+  "occluded_channels": ["list of any obscured body parts from ears/eyes_brow/mouth_muzzle/posture/tail"],
+  "frame_sharpness": 0.0 to 1.0,
+  "visible_face_ratio": 0.0 to 1.0
+}
+Never guess an occluded channel; mark it "occluded"."""
+
+
+def _parse_json_block(text: str) -> dict[str, Any]:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        cleaned = "\n".join(line for line in lines if not line.strip().startswith("```"))
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start == -1 or end == -1:
+        raise ValueError("Provider did not return a JSON object.")
+    return json.loads(cleaned[start : end + 1])
+
+
+def _extract_gemini(
+    media_path: Path,
+    keyframes: list[Path],
+    acoustics: AcousticFeatures,
+    profile: DogProfile,
+    model: str,
+) -> dict[str, Any]:
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is not set.")
+
+    parts: list[dict[str, Any]] = [
+        {
+            "text": (
+                f"{EXTRACTION_PROMPT}\n\n"
+                f"Dog profile: {profile.breed} ({profile.size_class}, {profile.age_stage}, {profile.sex}). "
+                f"Measured acoustics: F0={acoustics.f0_mean_hz}Hz (z={acoustics.normalized_pitch_z:+.2f}), "
+                f"contour={acoustics.intonation_contour}, roughness={acoustics.spectral_roughness}."
+            )
+        }
+    ]
+    if keyframes:
+        for kf in keyframes[:4]:
+            parts.append(
+                {
+                    "inline_data": {
+                        "mime_type": "image/jpeg",
+                        "data": base64.b64encode(kf.read_bytes()).decode("ascii"),
+                    }
+                }
+            )
+    elif media_path.suffix.lower() in (".mp4", ".mov", ".webm") and media_path.stat().st_size < 15 * 1024 * 1024:
+        mime = "video/mp4" if media_path.suffix.lower() == ".mp4" else "video/webm"
+        parts.append(
+            {
+                "inline_data": {
+                    "mime_type": mime,
+                    "data": base64.b64encode(media_path.read_bytes()).decode("ascii"),
+                }
+            }
+        )
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    body = json.dumps({"contents": [{"parts": parts}]}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    text = payload["candidates"][0]["content"]["parts"][0]["text"]
+    return _parse_json_block(text)
+
+
+def _extract_anthropic(
+    keyframes: list[Path],
+    acoustics: AcousticFeatures,
+    profile: DogProfile,
+    model: str,
+) -> dict[str, Any]:
+    api_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("ANTHROPIC_API_KEY is not set.")
+
+    content: list[dict[str, Any]] = []
+    for kf in keyframes[:4]:
+        content.append(
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": "image/jpeg",
+                    "data": base64.b64encode(kf.read_bytes()).decode("ascii"),
+                },
+            }
+        )
+    content.append(
+        {
+            "type": "text",
+            "text": (
+                f"{EXTRACTION_PROMPT}\n\n"
+                f"Dog profile: {profile.breed} ({profile.size_class}, {profile.age_stage}). "
+                f"Acoustics: F0={acoustics.f0_mean_hz}Hz (z={acoustics.normalized_pitch_z:+.2f}), "
+                f"contour={acoustics.intonation_contour}."
+            ),
+        }
+    )
+
+    body = json.dumps(
+        {"model": model, "max_tokens": 512, "messages": [{"role": "user", "content": content}]}
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.anthropic.com/v1/messages",
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    text = payload["content"][0]["text"]
+    return _parse_json_block(text)
+
+
+def _extract_openai(
+    keyframes: list[Path],
+    acoustics: AcousticFeatures,
+    profile: DogProfile,
+    model: str,
+) -> dict[str, Any]:
+    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("OPENAI_API_KEY is not set.")
+
+    content: list[dict[str, Any]] = [
+        {
+            "type": "text",
+            "text": (
+                f"{EXTRACTION_PROMPT}\n\n"
+                f"Dog profile: {profile.breed} ({profile.size_class}, {profile.age_stage}). "
+                f"Acoustics: F0={acoustics.f0_mean_hz}Hz (z={acoustics.normalized_pitch_z:+.2f})."
+            ),
+        }
+    ]
+    for kf in keyframes[:4]:
+        b64 = base64.b64encode(kf.read_bytes()).decode("ascii")
+        content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})
+
+    body = json.dumps(
+        {"model": model, "max_tokens": 512, "messages": [{"role": "user", "content": content}]}
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.openai.com/v1/chat/completions",
+        data=body,
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    text = payload["choices"][0]["message"]["content"]
+    return _parse_json_block(text)
+
+
+def extract_visual_cues(
+    *,
+    media_path: Path,
+    keyframes: list[Path],
+    sidecar: dict[str, Any],
+    acoustics: AcousticFeatures,
+    profile: DogProfile,
+    config: AppConfig,
+) -> tuple[VisualCues, dict[str, Any]]:
+    """Extract DogFACS visual cues using the configured provider, with safe scripted default."""
+    provider = config.provider
+    meta: dict[str, Any] = {"requested_provider": provider, "used_provider": "scripted", "egress": False}
+
+    if provider == "gemini" and config.has_gemini_key:
+        try:
+            raw = _extract_gemini(media_path, keyframes, acoustics, profile, config.gemini_model)
+            meta.update({"used_provider": f"gemini:{config.gemini_model}", "egress": True})
+            return build_visual_cues(raw, profile, provider_used=meta["used_provider"]), meta
+        except Exception as exc:
+            meta["fallback_reason"] = redact_secrets(str(exc))
+
+    elif provider == "anthropic" and config.has_anthropic_key and keyframes:
+        try:
+            raw = _extract_anthropic(keyframes, acoustics, profile, config.anthropic_model)
+            meta.update({"used_provider": f"anthropic:{config.anthropic_model}", "egress": True})
+            return build_visual_cues(raw, profile, provider_used=meta["used_provider"]), meta
+        except Exception as exc:
+            meta["fallback_reason"] = redact_secrets(str(exc))
+
+    elif provider == "openai" and config.has_openai_key and keyframes:
+        try:
+            raw = _extract_openai(keyframes, acoustics, profile, config.openai_model)
+            meta.update({"used_provider": f"openai:{config.openai_model}", "egress": True})
+            return build_visual_cues(raw, profile, provider_used=meta["used_provider"]), meta
+        except Exception as exc:
+            meta["fallback_reason"] = redact_secrets(str(exc))
+
+    # Offline deterministic scripted path: uses sidecar visual annotations if present,
+    # otherwise marks visual channels occluded (honest audio-only mode).
+    raw_vis = sidecar.get("visual_cues")
+    if isinstance(raw_vis, dict):
+        return build_visual_cues(raw_vis, profile, provider_used="scripted"), meta
+
+    audio_only_raw = {
+        "ears": "occluded",
+        "eyes_brow": "occluded",
+        "mouth_muzzle": "occluded",
+        "posture": "occluded",
+        "tail": "occluded",
+        "occluded_channels": ["ears", "eyes_brow", "mouth_muzzle", "posture", "tail"],
+        "frame_sharpness": 0.0,
+        "visible_face_ratio": 0.0,
+    }
+    meta["note"] = "no keyframes or sidecar visual cues; scored in audio-only mode with widened bounds"
+    return build_visual_cues(audio_only_raw, profile, provider_used="scripted_audio_only"), meta

@@ -1,0 +1,7 @@
+# Core offline engine uses Python 3.10+ standard library only (zero required third-party deps).
+# Install optional extras as needed:
+#   pip install -e ".[dev]"    # pytest
+#   pip install -e ".[live]"   # google-genai, anthropic, openai
+#   pip install -e ".[mcp]"    # Model Context Protocol stdio server
+#   pip install -e ".[audio]"  # numpy (optional accelerated DSP)
+pytest>=8.0

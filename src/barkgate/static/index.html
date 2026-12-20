@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bark-gate — Gated Canine Vocalization &amp; Expression Analyzer</title>
+<style>
+  :root {
+    --bg: #0f1117; --surface: #171b24; --surface2: #1f2533; --border: #2c3548;
+    --text: #e8edf5; --muted: #9aa6bc; --accent: #5bb8ff; --pass: #3ddc97;
+    --warn: #ffb454; --fail: #ff6b6b; --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font); background: var(--bg); color: var(--text); line-height: 1.5; }
+  header { padding: 20px 28px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+  h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+  .subtitle { color: var(--muted); font-size: 13px; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--surface2); border: 1px solid var(--border); }
+  .pill.pass { color: var(--pass); border-color: rgba(61,220,151,.35); }
+  .pill.fail { color: var(--fail); border-color: rgba(255,107,107,.35); }
+  .pill.warn { color: var(--warn); border-color: rgba(255,180,84,.4); }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px; display: grid; grid-template-columns: 330px 1fr; gap: 22px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  input, select, button { width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); font-size: 13px; }
+  button.primary { background: var(--accent); color: #08121c; font-weight: 700; border: none; cursor: pointer; margin-top: 14px; }
+  button.primary:hover { filter: brightness(1.08); }
+  .clip-btn { text-align: left; cursor: pointer; margin-bottom: 8px; padding: 10px 12px; transition: border-color .15s; }
+  .clip-btn:hover, .clip-btn.active { border-color: var(--accent); background: #222b3d; }
+  .clip-btn .title { font-weight: 600; font-size: 13px; display: block; }
+  .clip-btn .meta { font-size: 11px; color: var(--muted); }
+  .conf-bar-wrap { position: relative; height: 14px; background: var(--surface2); border-radius: 999px; overflow: hidden; margin: 8px 0 6px; border: 1px solid var(--border); }
+  .conf-range { position: absolute; top: 0; bottom: 0; background: rgba(91,184,255,.32); }
+  .conf-point { position: absolute; top: -1px; bottom: -1px; width: 4px; background: var(--accent); border-radius: 2px; }
+  .conf-cap { position: absolute; top: 0; bottom: 0; left: 85%; width: 2px; background: var(--warn); opacity: .75; }
+  .lang-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+  .lang-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .lang-card .lang-hdr { display: flex; justify-content: space-between; font-size: 11px; color: var(--accent); font-weight: 700; text-transform: uppercase; margin-bottom: 6px; }
+  .lang-card .tr-text { font-size: 14px; margin: 0; }
+  .lang-card .w-note { font-size: 11px; color: var(--warn); margin-top: 6px; }
+  .kv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 8px; }
+  .kv { background: var(--surface2); border-radius: 8px; padding: 9px 11px; border: 1px solid var(--border); }
+  .kv .k { font-size: 11px; color: var(--muted); }
+  .kv .v { font-size: 13px; font-weight: 600; margin-top: 2px; }
+  .rule-row { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.05); font-size: 13px; }
+  .rule-row:last-child { border-bottom: none; }
+  .welfare-box { background: rgba(255,180,84,.12); border: 1px solid rgba(255,180,84,.45); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; color: #ffe0b2; font-size: 13px; }
+  .err { color: var(--fail); font-size: 13px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>bark-gate</h1>
+    <div class="subtitle">Gated canine vocalization &amp; expression analyzer · 7 languages · calibrated confidence bounds (max 85%)</div>
+  </div>
+  <div id="cfgBadge" class="pill">Loading config…</div>
+</header>
+
+<main>
+  <aside>
+    <div class="card">
+      <h2>Upload Video / Audio</h2>
+      <form id="uploadForm">
+        <label>Clip (.mp4, .mov, .webm, .wav)</label>
+        <input type="file" id="mediaFile" accept=".mp4,.mov,.webm,.mkv,.wav" required>
+        <label>Breed (any breed or "mixed")</label>
+        <input type="text" id="breed" list="breedList" value="Mixed" placeholder="e.g. Chihuahua, French Bulldog, Mixed">
+        <datalist id="breedList"></datalist>
+        <label>Size Class (optional override)</label>
+        <select id="sizeClass">
+          <option value="">Auto from breed / default</option>
+          <option value="toy">Toy (&lt;5.5 kg)</option>
+          <option value="small">Small (5.5–12 kg)</option>
+          <option value="medium">Medium (12–25 kg)</option>
+          <option value="large">Large (25–42 kg)</option>
+          <option value="giant">Giant (&gt;42 kg)</option>
+        </select>
+        <label>Age Stage</label>
+        <select id="ageStage">
+          <option value="puppy">Puppy</option>
+          <option value="juvenile">Juvenile</option>
+          <option value="adult" selected>Adult</option>
+          <option value="senior">Senior</option>
+        </select>
+        <label>Sex / Neuter Status</label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <select id="sex"><option value="unknown">Sex: Unknown</option><option value="female">Female</option><option value="male">Male</option></select>
+          <select id="neuter"><option value="unknown">Status: Unknown</option><option value="altered">Spayed/Neutered</option><option value="intact">Intact</option></select>
+        </div>
+        <button type="submit" class="primary">Analyze &amp; Run B1–B7 Gate</button>
+        <div id="uploadErr" class="err"></div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Seeded Multi-Breed Corpus</h2>
+      <div id="demoList">Loading seeded clips…</div>
+    </div>
+  </aside>
+
+  <section id="detailPane">
+    <div class="card"><p class="subtitle">Select a seeded clip or upload a dog video/WAV clip to inspect acoustic DSP, DogFACS cues, calibrated confidence range, 7-language translations, and the B1–B7 gate verdict.</p></div>
+  </section>
+</main>
+
+<script>
+let demoItems = [];
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;" }[c]));
+}
+
+function renderResult(packet, verdict) {
+  const c = packet.confidence;
+  const ac = packet.acoustics;
+  const vis = packet.vision;
+  const p = packet.dog_profile;
+  const passPill = verdict.passed
+    ? `<span class="pill pass">GATE PASS (7/7)</span>`
+    : `<span class="pill fail">GATE REFUSED (${esc(verdict.failed_rules.join(", "))})</span>`;
+
+  const welfareHtml = packet.welfare_flag
+    ? `<div class="welfare-box"><strong>Welfare / Safety Escalation (B6):</strong> ${esc(packet.welfare_note)}</div>`
+    : "";
+
+  const langCards = Object.values(packet.translations).map(tr => `
+    <div class="lang-card">
+      <div class="lang-hdr"><span>${esc(tr.lang_name)} (${esc(tr.lang_code)})</span><span>${esc(tr.confidence_str)}</span></div>
+      <p class="tr-text">${esc(tr.translation)}</p>
+      ${tr.welfare_note ? `<div class="w-note">${esc(tr.welfare_note)}</div>` : ""}
+    </div>
+  `).join("");
+
+  const rulesHtml = verdict.rules.map(r => `
+    <div class="rule-row">
+      <span class="pill ${r.passed ? "pass" : "fail"}">${esc(r.rule)} ${r.passed ? "OK" : "FAIL"}</span>
+      <span>${esc(r.reason)}</span>
+    </div>
+  `).join("");
+
+  document.getElementById("detailPane").innerHTML = `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div>
+          <div style="font-size:18px;font-weight:700;">${esc(packet.primary_intent.replaceAll("_", " "))}</div>
+          <div class="subtitle">${esc(p.breed)} · ${esc(p.size_class)} · ${esc(p.age_stage)} · ${esc(p.sex)} (${esc(p.neuter_status)})</div>
+        </div>
+        ${passPill}
+      </div>
+      <div style="margin-top:14px;">
+        <div style="display:flex;justify-content:space-between;font-size:13px;">
+          <span>Calibrated Confidence: <strong>${c.point_pct.toFixed(0)}% [${c.low_pct.toFixed(0)}%–${c.high_pct.toFixed(0)}%]</strong> (${esc(c.band_label)})</span>
+          <span class="subtitle">Epistemic cap: ${c.epistemic_cap_pct.toFixed(0)}%</span>
+        </div>
+        <div class="conf-bar-wrap">
+          <div class="conf-range" style="left:${c.low_pct}%;width:${Math.max(1, c.high_pct - c.low_pct)}%"></div>
+          <div class="conf-point" style="left:${c.point_pct}%"></div>
+          <div class="conf-cap" title="85% epistemic ceiling"></div>
+        </div>
+        ${c.penalties.length ? `<div class="subtitle">Penalties: ${esc(c.penalties.join(" · "))}</div>` : ""}
+      </div>
+    </div>
+
+    ${welfareHtml}
+
+    <div class="card">
+      <h2>7-Language Translations</h2>
+      <div class="lang-grid">${langCards}</div>
+    </div>
+
+    <div class="card">
+      <h2>Normalized Acoustic DSP &amp; DogFACS Cues</h2>
+      <div class="kv-grid">
+        <div class="kv"><div class="k">Observed F0</div><div class="v">${ac.f0_mean_hz} Hz (z=${ac.normalized_pitch_z >= 0 ? "+" : ""}${ac.normalized_pitch_z})</div></div>
+        <div class="kv"><div class="k">Breed/Age Baseline</div><div class="v">${ac.baseline_f0_hz} Hz</div></div>
+        <div class="kv"><div class="k">Intonation Contour</div><div class="v">${esc(ac.intonation_contour)}</div></div>
+        <div class="kv"><div class="k">Roughness / HNR</div><div class="v">${ac.spectral_roughness} / ${ac.hnr_db} dB</div></div>
+        <div class="kv"><div class="k">Bursts / SNR</div><div class="v">${ac.bark_count} bursts · ${ac.snr_db} dB</div></div>
+        <div class="kv"><div class="k">Ears</div><div class="v">${esc(vis.ears)}</div></div>
+        <div class="kv"><div class="k">Eyes &amp; Brow</div><div class="v">${esc(vis.eyes_brow)}</div></div>
+        <div class="kv"><div class="k">Mouth &amp; Muzzle</div><div class="v">${esc(vis.mouth_muzzle)}</div></div>
+        <div class="kv"><div class="k">Posture</div><div class="v">${esc(vis.posture)}</div></div>
+        <div class="kv"><div class="k">Tail</div><div class="v">${esc(vis.tail)}</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>B1–B7 Gate Verdict</h2>
+      ${rulesHtml}
+    </div>
+  `;
+}
+
+async function init() {
+  const [cfgRes, brRes, demoRes] = await Promise.all([
+    fetch("/api/config").then(r => r.json()),
+    fetch("/api/breeds").then(r => r.json()),
+    fetch("/api/demo").then(r => r.json()),
+  ]);
+  document.getElementById("cfgBadge").textContent = `provider: ${cfgRes.provider} · translator: ${cfgRes.translator}`;
+  document.getElementById("breedList").innerHTML = brRes.breeds.map(b => `<option value="${esc(b)}">`).join("");
+  demoItems = demoRes.items || [];
+  const listEl = document.getElementById("demoList");
+  listEl.innerHTML = demoItems.map((it, idx) => `
+    <button type="button" class="clip-btn ${idx === 0 ? "active" : ""}" data-idx="${idx}">
+      <span class="title">${esc(it.packet.dog_profile.breed)} — ${esc(it.packet.primary_intent.replaceAll("_"," "))}</span>
+      <span class="meta">${esc(it.packet.dog_profile.age_stage)} · ${esc(it.packet.dog_profile.sex)} · ${esc(it.packet.confidence.point_pct.toFixed(0))}% [${esc(it.packet.confidence.low_pct.toFixed(0))}-${esc(it.packet.confidence.high_pct.toFixed(0))}%]</span>
+    </button>
+  `).join("");
+  listEl.querySelectorAll(".clip-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      listEl.querySelectorAll(".clip-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      const item = demoItems[Number(btn.dataset.idx)];
+      renderResult(item.packet, item.verdict);
+    });
+  });
+  if (demoItems.length) renderResult(demoItems[0].packet, demoItems[0].verdict);
+}
+
+document.getElementById("uploadForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const errEl = document.getElementById("uploadErr");
+  errEl.textContent = "";
+  const file = document.getElementById("mediaFile").files[0];
+  if (!file) return;
+  const buf = await file.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  const payload = {
+    filename: file.name,
+    media_base64: btoa(bin),
+    breed: document.getElementById("breed").value,
+    size_class: document.getElementById("sizeClass").value,
+    age_stage: document.getElementById("ageStage").value,
+    sex: document.getElementById("sex").value,
+    neuter_status: document.getElementById("neuter").value,
+  };
+  const res = await fetch("/api/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    errEl.textContent = data.error || "Analysis failed";
+    return;
+  }
+  renderResult(data.packet, data.verdict);
+});
+
+init();
+</script>
+</body>
+</html>

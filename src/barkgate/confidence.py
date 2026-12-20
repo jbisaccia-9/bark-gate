@@ -1,0 +1,349 @@
+"""Multimodal canine intent inference and calibrated confidence-range engine.
+
+Combines normalized acoustics, DogFACS visual cues, and breed/age/sex priors to
+produce:
+- Primary intent + runner-up candidate intents
+- Concrete evidence citations tracing directly to observed signals
+- Calibrated point estimate + [low%, high%] confidence interval capped at 85%
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .models import (
+    AcousticFeatures,
+    CANONICAL_INTENTS,
+    ConfidenceEstimate,
+    DogProfile,
+    VisualCues,
+    WELFARE_SENSITIVE_INTENTS,
+)
+
+EPISTEMIC_CAP_PCT = 85.0
+MIN_CONFIDENCE_PCT = 10.0
+
+
+def _score_acoustics(ac: AcousticFeatures, profile: DogProfile) -> dict[str, float]:
+    """Score candidate intents purely from breed/age/sex-normalized acoustic features."""
+    scores: dict[str, float] = {k: 0.05 for k in CANONICAL_INTENTS if k != "uncertain_inconclusive"}
+    z = ac.normalized_pitch_z
+    rough = ac.spectral_roughness
+    contour = ac.intonation_contour
+    dur = ac.mean_bark_duration_sec
+    ibi = ac.inter_bark_interval_sec
+    count = ac.bark_count
+
+    # Play solicitation: moderately elevated tonal pitch, rising contour, quick burst cadence.
+    if z >= 0.35 and rough < 0.45:
+        scores["play_solicitation"] += 0.30
+    if contour == "rising":
+        scores["play_solicitation"] += 0.22
+        scores["attention_demand"] += 0.14
+        scores["greeting_excitement"] += 0.22
+    if count >= 2 and 0.08 <= ibi <= 0.34 and rough < 0.45:
+        scores["play_solicitation"] += 0.16
+        scores["greeting_excitement"] += 0.22
+
+    # Territorial alert: low-to-baseline pitch, harsh/rough bark, flat or falling contour.
+    if z <= -0.15 and rough >= 0.42:
+        scores["territorial_alert"] += 0.44
+    if contour in ("falling", "flat") and rough >= 0.45:
+        scores["territorial_alert"] += 0.26
+        scores["resource_guarding"] += 0.16
+    if count >= 3 and dur <= 0.32 and rough >= 0.42:
+        scores["territorial_alert"] += 0.18
+
+    # Attention demand: tonal, repetitive, mid-to-high pitch, deliberate spaced barks.
+    if 0.05 <= z <= 1.15 and rough < 0.42 and count >= 2:
+        scores["attention_demand"] += 0.32
+    if dur <= 0.26 and ibi >= 0.26:
+        scores["attention_demand"] += 0.28
+
+    # Greeting excitement: high-pitched tonal rapid bursts.
+    if z >= 0.55 and rough < 0.38 and count >= 3 and ibi <= 0.25:
+        scores["greeting_excitement"] += 0.38
+
+    # Separation distress: sustained tonal whines/howls, long duration, modulated or falling.
+    if dur >= 0.42 and rough < 0.40 and z >= 0.30:
+        scores["separation_distress"] += 0.48
+    if contour == "modulated" and dur >= 0.35:
+        scores["separation_distress"] += 0.25
+
+    # Pain or discomfort: sharp high-pitched yelp OR sustained strained whine (especially seniors).
+    if z >= 1.10 and dur <= 0.45 and rough >= 0.20:
+        scores["pain_or_discomfort"] += 0.34
+    if dur >= 0.45 and z >= 0.70 and rough >= 0.25:
+        scores["pain_or_discomfort"] += 0.34
+    if profile.age_stage == "senior" and z >= 0.65:
+        scores["pain_or_discomfort"] += 0.16
+
+    # Fearful warning / resource guarding: very harsh/low growl-bark.
+    if rough >= 0.62 and z <= -0.25:
+        scores["fearful_warning"] += 0.34
+        scores["resource_guarding"] += 0.28
+    if dur >= 0.38 and rough >= 0.65:
+        scores["resource_guarding"] += 0.24
+        scores["fearful_warning"] += 0.18
+
+    # Puppy prior nudge toward play / attention when pitch is tonal and non-harsh.
+    if profile.age_stage == "puppy" and rough < 0.38:
+        scores["play_solicitation"] += 0.10
+        scores["attention_demand"] += 0.06
+
+    return scores
+
+
+def _score_vision(vis: VisualCues) -> dict[str, float]:
+    """Score candidate intents purely from unoccluded DogFACS visual cues."""
+    scores: dict[str, float] = {k: 0.05 for k in CANONICAL_INTENTS if k != "uncertain_inconclusive"}
+
+    if vis.posture == "play_bow":
+        scores["play_solicitation"] += 0.52
+    if vis.mouth_muzzle == "play_grin":
+        scores["play_solicitation"] += 0.26
+        scores["greeting_excitement"] += 0.30
+    if vis.tail == "loose_wag":
+        scores["play_solicitation"] += 0.20
+        scores["greeting_excitement"] += 0.28
+        scores["attention_demand"] += 0.12
+
+    if vis.posture == "stiff_forward":
+        scores["territorial_alert"] += 0.42
+        scores["resource_guarding"] += 0.20
+    if vis.ears == "forward_erect":
+        scores["territorial_alert"] += 0.26
+        scores["attention_demand"] += 0.20
+    if vis.tail == "high_stiff":
+        scores["territorial_alert"] += 0.30
+        scores["resource_guarding"] += 0.16
+    if vis.eyes_brow == "hard_stare":
+        scores["territorial_alert"] += 0.26
+        scores["resource_guarding"] += 0.26
+
+    if vis.eyes_brow == "inner_brow_raise":
+        scores["attention_demand"] += 0.34
+        scores["separation_distress"] += 0.26
+    if vis.mouth_muzzle == "relaxed_open":
+        scores["greeting_excitement"] += 0.20
+        scores["attention_demand"] += 0.22
+    if vis.posture == "neutral_loose":
+        scores["attention_demand"] += 0.22
+        scores["greeting_excitement"] += 0.24
+
+    if vis.eyes_brow == "squinting_pain":
+        scores["pain_or_discomfort"] += 0.52
+    if vis.mouth_muzzle == "lip_lick_yawn":
+        scores["pain_or_discomfort"] += 0.22
+        scores["separation_distress"] += 0.22
+        scores["fearful_warning"] += 0.18
+
+    if vis.ears == "pinned_back":
+        scores["fearful_warning"] += 0.32
+        scores["pain_or_discomfort"] += 0.22
+        scores["separation_distress"] += 0.16
+    if vis.posture == "crouched_back":
+        scores["fearful_warning"] += 0.42
+        scores["pain_or_discomfort"] += 0.20
+    if vis.eyes_brow == "whale_eye":
+        scores["fearful_warning"] += 0.36
+        scores["resource_guarding"] += 0.26
+    if vis.tail == "tucked_low":
+        scores["fearful_warning"] += 0.34
+        scores["pain_or_discomfort"] += 0.22
+        scores["separation_distress"] += 0.18
+    if vis.mouth_muzzle == "lip_curl_snarl":
+        scores["fearful_warning"] += 0.34
+        scores["resource_guarding"] += 0.38
+    if vis.posture == "hunched_guarding":
+        scores["resource_guarding"] += 0.46
+        scores["pain_or_discomfort"] += 0.24
+
+    return scores
+
+
+def _build_evidence_citations(
+    ac: AcousticFeatures,
+    vis: VisualCues,
+    profile: DogProfile,
+) -> list[str]:
+    """Build explicit, verifiable citations grounded only in extracted acoustic & visual telemetry."""
+    cites = [
+        f"acoustic.f0_mean_hz={ac.f0_mean_hz}Hz (normalized z={ac.normalized_pitch_z:+.2f} vs {profile.size_class}/{profile.age_stage} baseline {ac.baseline_f0_hz}Hz)",
+        f"acoustic.contour={ac.intonation_contour}, roughness={ac.spectral_roughness:.2f}, hnr={ac.hnr_db:.1f}dB",
+        f"acoustic.cadence={ac.bark_count} bursts, mean_dur={ac.mean_bark_duration_sec:.2f}s, ibi={ac.inter_bark_interval_sec:.2f}s, snr={ac.snr_db:.1f}dB",
+    ]
+    for ch_name, val in (
+        ("ears", vis.ears),
+        ("eyes_brow", vis.eyes_brow),
+        ("mouth_muzzle", vis.mouth_muzzle),
+        ("posture", vis.posture),
+        ("tail", vis.tail),
+    ):
+        if val != "occluded":
+            cites.append(f"vision.{ch_name}={val}")
+    if vis.occluded_channels:
+        cites.append(f"vision.occluded={','.join(vis.occluded_channels)}")
+    return cites
+
+
+def infer_intent_and_confidence(
+    ac: AcousticFeatures,
+    vis: VisualCues,
+    profile: DogProfile,
+) -> tuple[str, list[dict[str, Any]], ConfidenceEstimate, list[str], bool]:
+    """Fuse acoustic + visual signals and return calibrated intent, confidence range, and welfare flag."""
+    ac_scores = _score_acoustics(ac, profile)
+    vis_scores = _score_vision(vis)
+
+    # Weight modalities based on actual observable quality.
+    observable_visual_channels = 5 - len(set(vis.occluded_channels))
+    vis_weight = 0.50 * (observable_visual_channels / 5.0) * (0.4 + 0.6 * vis.frame_sharpness)
+    ac_weight = 1.0 - vis_weight
+
+    combined: dict[str, float] = {}
+    for intent in ac_scores:
+        combined[intent] = ac_weight * ac_scores[intent] + vis_weight * vis_scores[intent]
+
+    ranked = sorted(combined.items(), key=lambda kv: kv[1], reverse=True)
+    top_intent, top_score = ranked[0]
+    second_intent, second_score = ranked[1]
+
+    # Check acoustic vs visual modality agreement.
+    ac_top = max(ac_scores.items(), key=lambda kv: kv[1])[0]
+    vis_top = max(vis_scores.items(), key=lambda kv: kv[1])[0]
+
+    # Define compatible intent neighborhoods so close pairs aren't treated as harsh conflicts.
+    friendly_set = {"play_solicitation", "greeting_excitement", "attention_demand"}
+    alert_defensive_set = {"territorial_alert", "resource_guarding", "fearful_warning"}
+    distress_set = {"pain_or_discomfort", "separation_distress", "fearful_warning"}
+
+    if observable_visual_channels <= 1:
+        agreement = 0.55
+        modality_conflict = False
+    elif ac_top == vis_top:
+        agreement = 0.95
+        modality_conflict = False
+    elif (
+        (ac_top in friendly_set and vis_top in friendly_set)
+        or (ac_top in alert_defensive_set and vis_top in alert_defensive_set)
+        or (ac_top in distress_set and vis_top in distress_set)
+    ):
+        agreement = 0.78
+        modality_conflict = False
+    else:
+        agreement = 0.35
+        modality_conflict = True
+
+    # Component quality scores (0.0 .. 1.0)
+    snr_norm = max(0.0, min(1.0, (ac.snr_db - 2.0) / 22.0))
+    clip_pen = min(0.35, ac.clipping_ratio * 2.5)
+    burst_factor = 1.0 if ac.bark_count >= 1 else 0.0
+    audio_quality = round(max(0.0, min(1.0, (snr_norm - clip_pen) * burst_factor)), 3)
+
+    vis_coverage = observable_visual_channels / 5.0
+    visual_clarity = round(
+        max(0.0, min(1.0, 0.50 * vis_coverage + 0.30 * vis.frame_sharpness + 0.20 * vis.visible_face_ratio)),
+        3,
+    )
+
+    profile_certainty = 0.92 if profile.confirmed and profile.profile_source in ("bundled_catalog", "thedogapi") else (
+        0.78 if profile.confirmed else 0.62
+    )
+    if profile.sex == "unknown" or profile.neuter_status == "unknown":
+        profile_certainty = max(0.55, profile_certainty - 0.04)
+    profile_certainty = round(profile_certainty, 3)
+
+    # Margin between top intent and runner-up
+    margin = max(0.0, top_score - second_score)
+    margin_factor = min(1.0, margin / 0.25)
+
+    penalties: list[str] = []
+    if ac.snr_db < 10.0:
+        penalties.append(f"low_audio_snr({ac.snr_db:.1f}dB)")
+    if ac.clipping_ratio > 0.05:
+        penalties.append(f"audio_clipping({ac.clipping_ratio:.2%})")
+    if vis.occluded_channels:
+        penalties.append(f"occluded_visual_channels({','.join(vis.occluded_channels)})")
+    if modality_conflict:
+        penalties.append(f"audio_visual_conflict(audio={ac_top},vision={vis_top})")
+    if not profile.confirmed:
+        penalties.append("unconfirmed_dog_profile")
+
+    # Calibrated point estimate bounded by signal quality and epistemic cap (85%).
+    raw_conf = (
+        28.0
+        + 24.0 * audio_quality
+        + 18.0 * visual_clarity
+        + 14.0 * agreement
+        + 7.0 * profile_certainty
+        + 6.0 * margin_factor
+    )
+    if modality_conflict:
+        raw_conf -= 16.0
+    if ac.snr_db < 8.0:
+        raw_conf -= 12.0
+
+    # Dynamic cap tightens under poor audio or modality conflict.
+    effective_cap = EPISTEMIC_CAP_PCT
+    if ac.snr_db < 10.0:
+        effective_cap = min(effective_cap, 65.0)
+    if modality_conflict:
+        effective_cap = min(effective_cap, 62.0)
+
+    point_pct = round(max(MIN_CONFIDENCE_PCT, min(effective_cap, raw_conf)), 1)
+
+    # Half-width of confidence interval widens with uncertainty, occlusion, noise, and conflict.
+    half_width = (
+        6.0
+        + (1.0 - audio_quality) * 8.0
+        + (1.0 - visual_clarity) * 7.0
+        + (1.0 - agreement) * 10.0
+        + (1.0 - profile_certainty) * 5.0
+    )
+    half_width = round(max(5.0, min(22.0, half_width)), 1)
+    low_pct = round(max(5.0, point_pct - half_width), 1)
+    high_pct = round(min(EPISTEMIC_CAP_PCT, point_pct + half_width), 1)
+    if point_pct > high_pct:
+        point_pct = high_pct
+    if point_pct < low_pct:
+        point_pct = low_pct
+
+    # If signal quality + agreement are too weak, classify honestly as uncertain_inconclusive.
+    final_intent = top_intent
+    if point_pct < 38.0 or (modality_conflict and ac.snr_db < 9.5):
+        final_intent = "uncertain_inconclusive"
+
+    if point_pct >= 68.0 and not modality_conflict:
+        band = "high_calibrated"
+    elif point_pct >= 52.0:
+        band = "moderate"
+    elif point_pct >= 38.0:
+        band = "cautious"
+    else:
+        band = "inconclusive"
+
+    confidence = ConfidenceEstimate(
+        point_pct=point_pct,
+        low_pct=low_pct,
+        high_pct=high_pct,
+        epistemic_cap_pct=EPISTEMIC_CAP_PCT,
+        audio_quality_score=audio_quality,
+        visual_clarity_score=visual_clarity,
+        modality_agreement_score=round(agreement, 3),
+        profile_certainty_score=profile_certainty,
+        penalties=penalties,
+        band_label=band,
+    )
+
+    total_top = sum(max(0.01, s) for _, s in ranked[:3])
+    secondary = [
+        {"intent": intent, "relative_share_pct": round(100.0 * max(0.01, sc) / total_top, 1)}
+        for intent, sc in ranked[1:3]
+    ]
+
+    welfare_flag = final_intent in WELFARE_SENSITIVE_INTENTS or (
+        second_intent in WELFARE_SENSITIVE_INTENTS and second_score >= 0.58
+    )
+    citations = _build_evidence_citations(ac, vis, profile)
+    return final_intent, secondary, confidence, citations, welfare_flag

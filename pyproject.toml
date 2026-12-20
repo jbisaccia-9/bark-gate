@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bark-gate"
+version = "0.1.0"
+description = "Canine video vocalization & facial expression analyzer (7 languages, calibrated confidence) — and the gate that refuses ungrounded, uncalibrated, or anthropomorphized translations"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Joseph Bisaccia"}]
+requires-python = ">=3.10"
+keywords = ["gate", "ci", "multimodal", "audio", "vision", "mcp", "calibration", "canine", "translation"]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest"]
+live = ["google-genai", "anthropic", "openai"]
+audio = ["numpy"]
+mcp = ["mcp"]
+
+[project.scripts]
+bark-gate = "barkgate.__main__:main"
+
+[project.urls]
+Homepage = "https://getaiintegrations.com/projects"
+Repository = "https://github.com/jbisaccia-9/bark-gate"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"barkgate.data" = ["*.json"]
+"barkgate.static" = ["*.html"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]
+testpaths = ["tests"]
