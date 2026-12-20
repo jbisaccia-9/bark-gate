@@ -113,10 +113,11 @@ closed: see *How confidence is capped* below. **Recommended live setup:
 
 ### Known-answer clip set
 
-[`evals/known_answers.json`](evals/known_answers.json) lists 7 real, openly
+[`evals/known_answers.json`](evals/known_answers.json) lists 15 real, openly
 licensed Wikimedia Commons clips, each credited to its author. Every clip has
-an expected outcome: the uploader's title or description, cross-checked by a
-person looking at six sampled frames. Two are "must refuse" cases: a video
+an expected outcome: the uploader's title or description, cross-checked
+against six sampled frames (labels written with Claude Code, not by a dog
+behaviour expert). Two are "must refuse" cases: a video
 with no audio track, and a puppy that never vocalizes. Both must be refused on
 B1, not translated from body language. The videos are not stored here.
 `scripts/run_known_answers.py` downloads them through bark-gate's own SSRF
@@ -148,9 +149,48 @@ results are unchanged.
 
 **Read 12/12 with care. It is in-sample:** the rules were fixed after
 looking at these same clips, so a perfect score on them is expected, not a
-measure of accuracy. All three providers now agree on every clip, which also
-means this set no longer separates them. The real test is new clips that
-weren't used for tuning.
+measure of accuracy.
+
+#### Held-out clips: the honest number
+
+Eight more Commons clips were added as a `heldout` split. Their labels were
+written from the title, description, frames and a spectrogram, and
+[committed](evals/known_answers.json) *before* bark-gate ran on them. Three
+are real barking or play; three have no barks at all (dogs snoring, a dog
+panting, a dog chewing a treat), plus a sled run with only wind noise. For
+those four, the right answer is to claim nothing, so a refusal or
+`uncertain_inconclusive` counts as correct. One ambiguous sled-dog chorus is
+not scored. Nothing has been tuned on these clips.
+
+Results, 2 repeats per clip, 7 scored clips:
+
+| provider | tuning (in-sample) | **held-out** |
+|---|---|---|
+| offline (audio only) | 12/12 | **6/14** |
+| `gemini-3.8-flash` | 12/12 | **6/14** |
+| `claude-sonnet-5-5` | 12/12 | **4/14** |
+
+What the held-out run showed:
+
+- **The audio fix overfit.** The new "harsh repeated barking = alert" rule
+  fires on most real barks. A Pomeranian tied outside a shop, a puppy's
+  single bark at its owner, and a Labrador and a boxer play-fighting were
+  all read as `territorial_alert` (offline 0 of 3).
+- **`territorial_alert` is the fallback.** On the snoring and chewing clips,
+  the scorer's top guess was territorial before B1 refused them.
+- **Panting can pass B1.** One breath was detected as a 1,131 Hz "bark", so
+  the gate passed it and every provider claimed `territorial_alert`.
+- **Video didn't rescue the audio.** Both live models saw an obvious play
+  fight and still agreed with the audio. On the wind-only sled clip they
+  turned an offline `uncertain_inconclusive` into a confident
+  `territorial_alert`, so the video made that case worse.
+- **Refusing silence works.** Snoring and chewing were refused on B1 by every
+  provider.
+
+Next steps (not done yet): require more than one burst, plus a harmonic
+check, before B1 passes; stop defaulting to territorial when evidence is
+thin; let strong visual play cues override the audio; then test on a *new*
+held-out set, because fixing these rules uses up this one.
 
 Known gaps: Commons has no openly licensed clips of pain, resource guarding,
 fear, or greeting with clean dog audio. This is a small smoke-test set, not a
@@ -159,6 +199,7 @@ benchmark.
 ```bash
 python scripts/run_known_answers.py                                   # offline, free
 python scripts/run_known_answers.py --providers gemini,anthropic --repeats 2   # live, costs a few cents
+python scripts/run_known_answers.py --split heldout                   # only the never-tuned-on clips
 ```
 
 ### Path-jailed MCP server
