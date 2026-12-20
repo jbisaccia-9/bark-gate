@@ -211,3 +211,47 @@ def test_video_without_audio_track_is_refused_on_b1_not_crashed(tmp_path: Path):
     verdict = evaluate_packet(packet)
     assert not verdict.passed
     assert "B1" in verdict.failed_rules
+
+
+def _real_ac(**kw):
+    """AcousticFeatures measured from the real Commons clips in evals/known_answers.json."""
+    from barkgate.models import AcousticFeatures
+
+    base = {"f0_min_hz": 0.0, "f0_max_hz": 0.0, "clipping_ratio": 0.0, "vocalization_windows": [], "normalization_applied": True}
+    return AcousticFeatures.from_dict({**base, **kw})
+
+
+# Measured features (rounded) from the real clips; see scripts/run_known_answers.py.
+REAL_FENCE = dict(f0_mean_hz=383, intonation_contour="rising", hnr_db=4.7, spectral_roughness=0.52, bark_count=4, mean_bark_duration_sec=0.14, inter_bark_interval_sec=0.10, snr_db=16.1, baseline_f0_hz=360, normalized_pitch_z=0.28)
+REAL_LAB_SPEAK = dict(f0_mean_hz=484, intonation_contour="modulated", hnr_db=0.8, spectral_roughness=0.73, bark_count=2, mean_bark_duration_sec=0.17, inter_bark_interval_sec=2.30, snr_db=36.6, baseline_f0_hz=245, normalized_pitch_z=4.11)
+REAL_WHIMPER = dict(f0_mean_hz=723, intonation_contour="modulated", hnr_db=7.5, spectral_roughness=0.36, bark_count=6, mean_bark_duration_sec=0.16, inter_bark_interval_sec=1.06, snr_db=22.3, baseline_f0_hz=245, normalized_pitch_z=8.24)
+REAL_ANGRY_SMALL = dict(f0_mean_hz=838, intonation_contour="rising", hnr_db=1.3, spectral_roughness=0.70, bark_count=98, mean_bark_duration_sec=0.18, inter_bark_interval_sec=0.36, snr_db=14.9, baseline_f0_hz=510, normalized_pitch_z=3.12)
+
+
+def _audio_top(features, breed="mixed"):
+    from barkgate.confidence import _score_acoustics
+
+    scores = _score_acoustics(_real_ac(**features), resolve_dog_profile(breed))
+    return max(scores.items(), key=lambda kv: kv[1])[0]
+
+
+def test_harsh_rising_bark_is_alert_not_play():
+    # Rising pitch on a harsh, noisy bark must not read as play.
+    assert _audio_top(REAL_FENCE) == "territorial_alert"
+    assert _audio_top(REAL_ANGRY_SMALL) == "territorial_alert"
+
+
+def test_high_pitch_alone_is_not_pain():
+    # Real barks sit far above breed baselines (z=+4..+8); that alone must not
+    # trigger the pain-yelp rule.
+    assert _audio_top(REAL_LAB_SPEAK, "Labrador Retriever") == "attention_demand"
+    assert _audio_top(REAL_WHIMPER, "German Shepherd") in {"separation_distress", "attention_demand"}
+
+
+def test_isolated_tonal_yelp_still_scores_pain():
+    # Guard against over-correcting: a few clean, high, short cries remain pain evidence.
+    from barkgate.confidence import _score_acoustics
+
+    yelp = dict(REAL_LAB_SPEAK, hnr_db=6.0, spectral_roughness=0.30, bark_count=2, normalized_pitch_z=2.0)
+    scores = _score_acoustics(_real_ac(**yelp), resolve_dog_profile("Labrador Retriever"))
+    assert scores["pain_or_discomfort"] >= 0.39

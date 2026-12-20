@@ -123,23 +123,34 @@ B1, not translated from body language. The videos are not stored here.
 checks, verifies their sha256, and writes
 [`evals/RESULTS_known_answers.md`](evals/RESULTS_known_answers.md).
 
-First run (2 repeats per clip, 6 scored clips):
+Results, 2 repeats per clip, 6 scored clips:
 
-| provider | correct runs | consistent clips |
+| provider | first run | after the audio-scorer fix |
 |---|---|---|
-| offline (audio only) | 4/12 (the two refusals only) | 6/6 |
-| `gemini-3.8-flash` | 8/12 | 5/6 |
-| `claude-sonnet-5-5` | 8/12 | 6/6 |
+| offline (audio only) | 4/12 (the two refusals only) | 12/12 |
+| `gemini-3.8-flash` | 8/12 | 12/12 |
+| `claude-sonnet-5-5` | 8/12 | 12/12 |
 
-What it shows:
+What the first run showed:
 
-- Both live providers get the territorial fence dog, the trained "speak"
-  bark, and both refusals right.
-- Both miss a whimpering dog at a gate (Gemini says pain, Claude says
-  territorial) and an angry small dog filmed on a shaky phone (both say
-  attention-seeking, at 46–58%).
-- The audio-only scorer, tuned on synthetic clips, gets 0 of 4 real
-  vocalizations right. It is the weakest link.
+- The audio-only scorer got 0 of 4 real barks right.
+- Real barks sit 3–8 standard deviations above the breed pitch baselines,
+  which were built for synthetic clips. The "pain yelp" rule fired on almost
+  any high-pitched bark.
+- Rising pitch counted as play even on harsh alarm barks.
+- There was no rule for harsh, rapid, repeated barking at normal pitch, and
+  none for tonal whimpering.
+
+The fixes: pain-yelp evidence now needs an isolated, tonal cry; play from a
+rising contour needs a tonal sound; and there are new rules for harsh
+repeated barking (alert) and whimpering (distress or attention). Seeded
+results are unchanged.
+
+**Read 12/12 with care. It is in-sample:** the rules were fixed after
+looking at these same clips, so a perfect score on them is expected, not a
+measure of accuracy. All three providers now agree on every clip, which also
+means this set no longer separates them. The real test is new clips that
+weren't used for tuning.
 
 Known gaps: Commons has no openly licensed clips of pain, resource guarding,
 fear, or greeting with clean dog audio. This is a small smoke-test set, not a

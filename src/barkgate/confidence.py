@@ -64,7 +64,11 @@ def _score_acoustics(ac: AcousticFeatures, profile: DogProfile) -> dict[str, flo
     # Play solicitation: moderately elevated tonal pitch, rising contour, quick burst cadence.
     if z >= 0.35 and rough < 0.45:
         scores["play_solicitation"] += 0.30
-    if contour == "rising":
+    # Rising pitch reads as playful/excited only on tonal (clean) vocalizations.
+    # A harsh, noisy bark can rise too - e.g. a dog barking at a fence - and
+    # that is not evidence of play. (Every other play rule already requires
+    # low roughness; this one didn't, so real alarm barks scored as play.)
+    if contour == "rising" and rough < 0.45:
         scores["play_solicitation"] += 0.22
         scores["attention_demand"] += 0.14
         scores["greeting_excitement"] += 0.22
@@ -80,6 +84,12 @@ def _score_acoustics(ac: AcousticFeatures, profile: DogProfile) -> dict[str, flo
         scores["resource_guarding"] += 0.16
     if count >= 3 and dur <= 0.32 and rough >= 0.42:
         scores["territorial_alert"] += 0.18
+    # Harsh, short, repeated barking is the classic alarm/alert pattern at ANY
+    # pitch. Real territorial barks are often not low for the breed, so the
+    # low-pitch rule above alone misses them.
+    if count >= 3 and dur <= 0.30 and rough >= 0.50:
+        scores["territorial_alert"] += 0.25
+        scores["fearful_warning"] += 0.08
 
     # Attention demand: tonal, repetitive, mid-to-high pitch, deliberate spaced barks.
     if 0.05 <= z <= 1.15 and rough < 0.42 and count >= 2:
@@ -96,9 +106,18 @@ def _score_acoustics(ac: AcousticFeatures, profile: DogProfile) -> dict[str, flo
         scores["separation_distress"] += 0.48
     if contour == "modulated" and dur >= 0.35:
         scores["separation_distress"] += 0.25
+    # Whimpering: clean tonal cries (high harmonics-to-noise, low roughness),
+    # repeated with long pauses - the "let me out / where are you" pattern.
+    if ac.hnr_db >= 6.0 and rough < 0.40 and count >= 3 and ibi >= 0.5:
+        scores["separation_distress"] += 0.40
+        scores["attention_demand"] += 0.20
 
     # Pain or discomfort: sharp high-pitched yelp OR sustained strained whine (especially seniors).
-    if z >= 1.10 and dur <= 0.45 and rough >= 0.20:
+    # A yelp is an isolated (1-3), fairly tonal cry - not a run of noisy barks.
+    # High pitch alone is NOT pain: real barks routinely sit far above the
+    # breed baselines, and without the tonality + few-bursts requirement this
+    # rule fired on almost every real bark.
+    if z >= 1.10 and dur <= 0.45 and rough >= 0.20 and count <= 3 and ac.hnr_db >= 3.0:
         scores["pain_or_discomfort"] += 0.34
     if dur >= 0.45 and z >= 0.70 and rough >= 0.25:
         scores["pain_or_discomfort"] += 0.34

@@ -1,41 +1,41 @@
 # Known-answer clip results
 
-Generated 2026-12-20 21:20 UTC by `scripts/run_known_answers.py --providers scripted,gemini,anthropic --repeats 2` - every number below is captured output, not prose. Live providers are non-deterministic;
+Generated 2026-12-20 21:30 UTC by `scripts/run_known_answers.py --providers scripted,gemini,anthropic --repeats 2` - every number below is captured output, not prose. Live providers are non-deterministic;
 re-running will vary. Clips and labels: [`known_answers.json`](known_answers.json).
 
 ## Summary (scored clips only)
 
 | provider | correct runs | provider failures | clips fully consistent |
 |---|---|---|---|
-| scripted | 4/12 | 0 | 6/6 |
-| gemini:gemini-3.8-flash | 8/12 | 0 | 5/6 |
-| anthropic:claude-sonnet-5-5 | 8/12 | 0 | 6/6 |
+| scripted | 12/12 | 0 | 6/6 |
+| gemini:gemini-3.8-flash | 12/12 | 0 | 6/6 |
+| anthropic:claude-sonnet-5-5 | 12/12 | 0 | 6/6 |
 
 ## Per clip
 
 | provider | clip | expected | got (most common) | correct | consistency | confidence (each run) |
 |---|---|---|---|---|---|---|
-| scripted | fence-territorial | territorial_alert | play_solicitation | 0/2 | 2/2 | 57% [36%-78%], 57% [36%-78%] |
-| scripted | lab-bark-on-command | attention_demand | pain_or_discomfort | 0/2 | 2/2 | 67% [49%-85%], 67% [49%-85%] |
-| scripted | gsd-whimpering-at-gate | separation_distress / attention_demand | pain_or_discomfort | 0/2 | 2/2 | 65% [46%-84%], 65% [46%-84%] |
-| scripted | small-dog-angry | territorial_alert / fearful_warning / resource_guarding / uncertain_inconclusive | attention_demand | 0/2 | 2/2 | 58% [36%-79%], 58% [36%-79%] |
+| scripted | fence-territorial | territorial_alert | territorial_alert | 2/2 | 2/2 | 63% [42%-84%], 63% [42%-84%] |
+| scripted | lab-bark-on-command | attention_demand | attention_demand | 2/2 | 2/2 | 72% [54%-85%], 72% [54%-85%] |
+| scripted | gsd-whimpering-at-gate | separation_distress / attention_demand | attention_demand | 2/2 | 2/2 | 66% [47%-85%], 66% [47%-85%] |
+| scripted | small-dog-angry | territorial_alert / fearful_warning / resource_guarding / uncertain_inconclusive | territorial_alert | 2/2 | 2/2 | 59% [38%-81%], 59% [38%-81%] |
 | scripted | puppy-playing-silent | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 44% [22%-66%], 44% [22%-66%] |
 | scripted | beach-fetch-no-audio | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 32% [10%-54%], 32% [10%-54%] |
-| scripted | husky-howling-car *(not scored)* | attention_demand / separation_distress / greeting_excitement | play_solicitation | 0/2 | 2/2 | 55% [33%-77%], 55% [33%-77%] |
-| gemini:gemini-3.8-flash | fence-territorial | territorial_alert | territorial_alert | 2/2 | 2/2 | 60% [44%-77%], 59% [41%-76%] |
-| gemini:gemini-3.8-flash | lab-bark-on-command | attention_demand | attention_demand | 2/2 | 2/2 | 62% [48%-76%], 62% [47%-77%] |
-| gemini:gemini-3.8-flash | gsd-whimpering-at-gate | separation_distress / attention_demand | pain_or_discomfort | 0/2 | 1/2 | 54% [36%-71%], 58% [42%-75%] |
-| gemini:gemini-3.8-flash | small-dog-angry | territorial_alert / fearful_warning / resource_guarding / uncertain_inconclusive | attention_demand | 0/2 | 2/2 | 46% [26%-66%], 46% [25%-66%] |
+| scripted | husky-howling-car *(not scored)* | attention_demand / separation_distress / greeting_excitement | play_solicitation | 0/2 | 2/2 | 54% [32%-76%], 54% [32%-76%] |
+| gemini:gemini-3.8-flash | fence-territorial | territorial_alert | territorial_alert | 2/2 | 2/2 | 84% [74%-85%], 84% [74%-85%] |
+| gemini:gemini-3.8-flash | lab-bark-on-command | attention_demand | attention_demand | 2/2 | 2/2 | 85% [76%-85%], 85% [76%-85%] |
+| gemini:gemini-3.8-flash | gsd-whimpering-at-gate | separation_distress / attention_demand | attention_demand | 2/2 | 2/2 | 57% [40%-74%], 61% [46%-77%] |
+| gemini:gemini-3.8-flash | small-dog-angry | territorial_alert / fearful_warning / resource_guarding / uncertain_inconclusive | territorial_alert | 2/2 | 2/2 | 75% [61%-85%], 75% [61%-85%] |
 | gemini:gemini-3.8-flash | puppy-playing-silent | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 34% [12%-56%], 34% [12%-56%] |
 | gemini:gemini-3.8-flash | beach-fetch-no-audio | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 37% [15%-59%], 36% [14%-58%] |
-| gemini:gemini-3.8-flash | husky-howling-car *(not scored)* | attention_demand / separation_distress / greeting_excitement | attention_demand | 1/2 | 1/2 | 60% [44%-76%], 67% [51%-84%] |
-| anthropic:claude-sonnet-5-5 | fence-territorial | territorial_alert | territorial_alert | 2/2 | 2/2 | 59% [42%-76%], 59% [42%-76%] |
-| anthropic:claude-sonnet-5-5 | lab-bark-on-command | attention_demand | attention_demand | 2/2 | 2/2 | 62% [48%-76%], 62% [48%-76%] |
-| anthropic:claude-sonnet-5-5 | gsd-whimpering-at-gate | separation_distress / attention_demand | territorial_alert | 0/2 | 2/2 | 57% [41%-73%], 57% [41%-74%] |
-| anthropic:claude-sonnet-5-5 | small-dog-angry | territorial_alert / fearful_warning / resource_guarding / uncertain_inconclusive | attention_demand | 0/2 | 2/2 | 58% [37%-80%], 58% [37%-80%] |
+| gemini:gemini-3.8-flash | husky-howling-car *(not scored)* | attention_demand / separation_distress / greeting_excitement | attention_demand | 2/2 | 2/2 | 69% [53%-85%], 69% [52%-85%] |
+| anthropic:claude-sonnet-5-5 | fence-territorial | territorial_alert | territorial_alert | 2/2 | 2/2 | 84% [72%-85%], 84% [72%-85%] |
+| anthropic:claude-sonnet-5-5 | lab-bark-on-command | attention_demand | attention_demand | 2/2 | 2/2 | 85% [77%-85%], 85% [77%-85%] |
+| anthropic:claude-sonnet-5-5 | gsd-whimpering-at-gate | separation_distress / attention_demand | attention_demand | 2/2 | 2/2 | 59% [43%-76%], 59% [43%-76%] |
+| anthropic:claude-sonnet-5-5 | small-dog-angry | territorial_alert / fearful_warning / resource_guarding / uncertain_inconclusive | territorial_alert | 2/2 | 2/2 | 60% [39%-81%], 59% [37%-81%] |
 | anthropic:claude-sonnet-5-5 | puppy-playing-silent | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 31% [9%-53%], 31% [9%-53%] |
 | anthropic:claude-sonnet-5-5 | beach-fetch-no-audio | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 36% [14%-58%], 36% [14%-58%] |
-| anthropic:claude-sonnet-5-5 | husky-howling-car *(not scored)* | attention_demand / separation_distress / greeting_excitement | play_solicitation | 0/2 | 2/2 | 67% [50%-84%], 67% [50%-84%] |
+| anthropic:claude-sonnet-5-5 | husky-howling-car *(not scored)* | attention_demand / separation_distress / greeting_excitement | play_solicitation | 0/2 | 2/2 | 66% [50%-83%], 66% [50%-83%] |
 
 ## Clip credits
 

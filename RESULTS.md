@@ -7,8 +7,8 @@ Generated 2026-12-20 by `scripts/make_results.py` - every block below is capture
 `pytest -q` - exit 0, OK
 
 ```
-..................................                                       [100%]
-34 passed in 4.16s
+..........................................                               [100%]
+42 passed in 4.31s
 ```
 
 ## Seed the synthetic multi-breed corpus
@@ -40,7 +40,7 @@ PASS  04-senior-golden-discomfort      Golden Retriever     pain_or_discomfort  
       EN: Something hurts or feels wrong — please check on me gently.
 PASS  05-sheepdog-heavy-coat-greeting  Old English Sheepdog greeting_excitement    74% [61%-85%]  
       EN: You're here! I'm so excited to see you!
-PASS  06-mixed-rescue-noisy-conflict   Mixed Rescue         uncertain_inconclusive 34% [12%-56%]  
+PASS  06-mixed-rescue-noisy-conflict   Mixed Rescue         uncertain_inconclusive 35% [13%-57%]  
       EN: The audio and visual cues are too noisy or conflicting to translate reliably.
 ```
 
