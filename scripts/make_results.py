@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,13 @@ def _run(cmd: list[str], display: str, expect_ok: bool = True) -> str:
     return f"`{display}` - exit {proc.returncode}, {status}\n\n```\n{output}\n```\n"
 
 
+def _pytest_cmd() -> list[str]:
+    pytest_bin = shutil.which("pytest")
+    if pytest_bin:
+        return [pytest_bin, "-q"]
+    return [sys.executable, "-m", "pytest", "-q"]
+
+
 def main() -> int:
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     with tempfile.TemporaryDirectory(prefix="barkgate_results_") as tmp:
@@ -35,7 +43,7 @@ def main() -> int:
             "# Results\n",
             f"Generated {today} by `scripts/make_results.py` - every block below is captured command output, not prose.\n",
             "## Unit, gate, and security tests\n",
-            _run([sys.executable, "-m", "pytest", "-q"], "python -m pytest -q", expect_ok=True),
+            _run(_pytest_cmd(), "pytest -q", expect_ok=True),
             "## Seed the synthetic multi-breed corpus\n",
             _run([sys.executable, "-m", "barkgate", "seed", data], "python -m barkgate seed data", expect_ok=True),
             "## Happy path: six diverse dogs through DSP, DogFACS, 7 languages, and B1-B7\n",

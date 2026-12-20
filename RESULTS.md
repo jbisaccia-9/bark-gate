@@ -4,10 +4,11 @@ Generated 2026-12-20 by `scripts/make_results.py` - every block below is capture
 
 ## Unit, gate, and security tests
 
-`python -m pytest -q` - exit 1, UNEXPECTED
+`pytest -q` - exit 0, OK
 
 ```
-/opt/pyenv/versions/3.12.16/bin/python3: No module named pytest
+.................                                                        [100%]
+17 passed in 3.66s
 ```
 
 ## Seed the synthetic multi-breed corpus
