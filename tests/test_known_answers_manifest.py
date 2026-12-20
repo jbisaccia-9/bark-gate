@@ -1,0 +1,61 @@
+"""Offline checks on the known-answer clip manifest (no network, runs in CI).
+
+The live run itself (scripts/run_known_answers.py) costs money and is
+non-deterministic, so CI only guarantees the manifest is well-formed: every
+label is a real intent, every clip is properly licensed and credited, and
+every URL would pass bark-gate's own SSRF/allowlist checks.
+"""
+
+import json
+import re
+from pathlib import Path
+
+from barkgate.config import validate_media_url
+from barkgate.models import CANONICAL_INTENTS
+
+MANIFEST = Path(__file__).resolve().parents[1] / "evals" / "known_answers.json"
+OPEN_LICENSES = re.compile(r"^(CC0|Public domain|CC BY(-SA)? [234]\.[05])")
+
+
+def _clips():
+    return json.loads(MANIFEST.read_text(encoding="utf-8"))["clips"]
+
+
+def test_manifest_is_well_formed():
+    clips = _clips()
+    assert len(clips) >= 5
+    ids = [c["id"] for c in clips]
+    assert len(ids) == len(set(ids)), "duplicate clip ids"
+    for c in clips:
+        assert re.fullmatch(r"[0-9a-f]{64}", c["sha256"]), c["id"]
+        assert c["label_confidence"] in {"high", "medium", "low"}
+        assert c["label_basis"].strip()
+        exp = c["expected"]
+        if exp["outcome"] == "translated":
+            assert exp["accept_intents"], c["id"]
+            assert set(exp["accept_intents"]) <= set(CANONICAL_INTENTS), c["id"]
+        else:
+            assert exp["outcome"] == "refused"
+            assert re.fullmatch(r"B[1-7]", exp["refuse_rule"]), c["id"]
+        # Low-confidence labels must never count toward the headline accuracy.
+        if c["label_confidence"] == "low":
+            assert c["scored"] is False, c["id"]
+
+
+def test_every_clip_is_openly_licensed_and_credited():
+    for c in _clips():
+        assert OPEN_LICENSES.match(c["license"]), f"{c['id']}: {c['license']}"
+        assert c["author"].strip(), c["id"]
+        assert c["page_url"].startswith("https://commons.wikimedia.org/wiki/File:"), c["id"]
+
+
+def test_every_clip_url_passes_barkgate_url_checks():
+    for c in _clips():
+        assert "?" not in c["file_url"], f"{c['id']}: strip tracking query strings"
+        url, host = validate_media_url(c["file_url"], allowed_hosts=("wikimedia.org",), resolve_dns=False)
+        assert host == "upload.wikimedia.org"
+
+
+def test_manifest_covers_both_outcomes():
+    outcomes = {c["expected"]["outcome"] for c in _clips() if c["scored"]}
+    assert outcomes == {"translated", "refused"}

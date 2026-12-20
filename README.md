@@ -62,7 +62,7 @@ python -m barkgate analyze "https://www.youtube.com/watch?v=VIDEO_ID" \
   --breed "Golden Retriever" --age senior --sex male
 ```
 
-For real video containers (`.mp4`, `.mov`, `.webm`), install `ffmpeg` so
+For real video containers (`.mp4`, `.mov`, `.webm`, `.mkv`, `.ogv`), install `ffmpeg` so
 `media.py` can strip EXIF/GPS metadata (`-map_metadata -1`), extract mono
 16 kHz WAV audio, and sample keyframes. For **YouTube / web-page video URLs**,
 install `yt-dlp` (`pip install -e ".[url]"` or `brew install yt-dlp`); direct
@@ -110,6 +110,45 @@ pointed toward play, so the audio–visual conflict penalty kept confidence
 moderate. That inconsistent `gpt-5.4-mini` run exposed a calibration hole, now
 closed: see *How confidence is capped* below. **Recommended live setup:
 `gemini`, with `anthropic` as a cross-check.**
+
+### Known-answer clip set
+
+[`evals/known_answers.json`](evals/known_answers.json) lists 7 real, openly
+licensed Wikimedia Commons clips, each credited to its author. Every clip has
+an expected outcome: the uploader's title or description, cross-checked by a
+person looking at six sampled frames. Two are "must refuse" cases: a video
+with no audio track, and a puppy that never vocalizes. Both must be refused on
+B1, not translated from body language. The videos are not stored here.
+`scripts/run_known_answers.py` downloads them through bark-gate's own SSRF
+checks, verifies their sha256, and writes
+[`evals/RESULTS_known_answers.md`](evals/RESULTS_known_answers.md).
+
+First run (2 repeats per clip, 6 scored clips):
+
+| provider | correct runs | consistent clips |
+|---|---|---|
+| offline (audio only) | 4/12 (the two refusals only) | 6/6 |
+| `gemini-3.8-flash` | 8/12 | 5/6 |
+| `claude-sonnet-5-5` | 8/12 | 6/6 |
+
+What it shows:
+
+- Both live providers get the territorial fence dog, the trained "speak"
+  bark, and both refusals right.
+- Both miss a whimpering dog at a gate (Gemini says pain, Claude says
+  territorial) and an angry small dog filmed on a shaky phone (both say
+  attention-seeking, at 46–58%).
+- The audio-only scorer, tuned on synthetic clips, gets 0 of 4 real
+  vocalizations right. It is the weakest link.
+
+Known gaps: Commons has no openly licensed clips of pain, resource guarding,
+fear, or greeting with clean dog audio. This is a small smoke-test set, not a
+benchmark.
+
+```bash
+python scripts/run_known_answers.py                                   # offline, free
+python scripts/run_known_answers.py --providers gemini,anthropic --repeats 2   # live, costs a few cents
+```
 
 ### Path-jailed MCP server
 
@@ -211,6 +250,7 @@ src/barkgate/
 scripts/
   build_site.py      builds docs/index.html static replay (tested for freshness in CI)
   make_results.py    regenerates RESULTS.md solely from captured command output
+  run_known_answers.py  runs the real-clip known-answer set (evals/) against any providers; not in CI
 tests/               unit, DSP, calibration, isolated counterexample, secret-hygiene, MCP path-jail, and site freshness tests
 ```
 

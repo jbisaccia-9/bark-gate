@@ -1,0 +1,112 @@
+{
+  "_about": [
+    "Known-answer clip set for live-provider evaluation (run by scripts/run_known_answers.py).",
+    "Clips are real, openly licensed Wikimedia Commons videos. They are NOT stored in this repo:",
+    "the runner downloads each through bark-gate's own SSRF-checked URL ingestion and verifies sha256.",
+    "Labels are weak labels: the uploader's title/description, cross-checked by a human looking at",
+    "six sampled frames. label_confidence says how much weight a label deserves; only clips with",
+    "scored=true count toward the headline accuracy.",
+    "Known gaps (no suitable openly licensed clip found on Commons): pain_or_discomfort,",
+    "resource_guarding, fearful_warning, greeting_excitement."
+  ],
+  "clips": [
+    {
+      "id": "fence-territorial",
+      "title": "Pahrump, Nevada - Dog behind fence says Bark Bark Bark Bark",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Pahrump,_Nevada_-_Dog_behind_fence_says_Bark_Bark_Bark_Bark.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/5/51/Pahrump%2C_Nevada_-_Dog_behind_fence_says_Bark_Bark_Bark_Bark.webm",
+      "author": "Alexis Jazz",
+      "license": "CC BY 4.0",
+      "sha256": "9a09c007e9a0913358680d6aa484325dd36dbcc17f370d762499f7cccce154a4",
+      "dog": {"breed": "mixed", "size_class": "medium", "age_stage": "adult"},
+      "expected": {"outcome": "translated", "accept_intents": ["territorial_alert"]},
+      "label_confidence": "high",
+      "label_basis": "Medium hound-type mix standing square at a chain-link fence facing the camera, tail high, barking repeatedly at a stranger.",
+      "scored": true
+    },
+    {
+      "id": "lab-bark-on-command",
+      "title": "Labrador barking on command",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Labrador_barking_on_command.theora.ogv",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/d/d0/Labrador_barking_on_command.theora.ogv",
+      "author": "Sadie Campbell",
+      "license": "CC BY-SA 3.0",
+      "sha256": "84d886a81539f979a0f6db4bdece3f812cc10f3dc970118688e94159177ae4a9",
+      "dog": {"breed": "Labrador Retriever", "age_stage": "adult"},
+      "expected": {"outcome": "translated", "accept_intents": ["attention_demand"]},
+      "label_confidence": "high",
+      "label_basis": "Trained 'speak' cue: Labrador sits still looking up at the handler and barks on request (a demand/attention bark, not alarm or play).",
+      "scored": true
+    },
+    {
+      "id": "gsd-whimpering-at-gate",
+      "title": "Dog whimpering",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Dog_whimpering.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/3/3e/Dog_whimpering.webm",
+      "author": "\u0410\u043d\u0434\u0440\u0435\u0439 \u0420\u043e\u043c\u0430\u043d\u0435\u043d\u043a\u043e",
+      "license": "CC BY-SA 4.0",
+      "sha256": "e432a915d0d00f47aa94044c1d9858abcf55a1df0800f8814cee1b0ec2141906",
+      "dog": {"breed": "German Shepherd", "age_stage": "adult"},
+      "expected": {"outcome": "translated", "accept_intents": ["separation_distress", "attention_demand"]},
+      "label_confidence": "medium",
+      "label_basis": "German Shepherd up on its hind legs at a yard gate, looking out, whimpering - wants out / wants someone; distress vs attention can't be separated from video alone.",
+      "scored": true
+    },
+    {
+      "id": "small-dog-angry",
+      "title": "Angry dog",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Angry_dog.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/d/d0/Angry_dog.webm",
+      "author": "Nicholas Gemini",
+      "license": "CC BY-SA 3.0",
+      "sha256": "bd15484dd453e2f58004b1aa892108b2f2be32dc7ed5424baef0b8acfee9cc2d",
+      "dog": {"breed": "mixed", "size_class": "small", "age_stage": "adult"},
+      "expected": {"outcome": "translated", "accept_intents": ["territorial_alert", "fearful_warning", "resource_guarding", "uncertain_inconclusive"]},
+      "label_confidence": "medium",
+      "label_basis": "Small white dog barking at the camera from behind a chair in a street in Rome; very shaky, blurry footage. Any alert/defensive intent - or an honest 'uncertain' - is acceptable; a friendly verdict is wrong.",
+      "scored": true
+    },
+    {
+      "id": "puppy-playing-silent",
+      "title": "Puppy playing",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Puppy_playing.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/2/21/Puppy_playing.webm",
+      "author": "Subhashish Panigrahi",
+      "license": "CC BY-SA 3.0",
+      "sha256": "0764c70a45b41259544c5f81a6a12518bf1b7bc2426293acbaf7fdc3822b2862",
+      "dog": {"breed": "Golden Retriever", "age_stage": "puppy"},
+      "expected": {"outcome": "refused", "refuse_rule": "B1"},
+      "label_confidence": "high",
+      "label_basis": "Puppy plays alone with a shoe; the audio track is room noise with no vocalization. There is no bark to translate, so the gate must refuse on B1 rather than invent one from body language.",
+      "scored": true
+    },
+    {
+      "id": "beach-fetch-no-audio",
+      "title": "Playingfetchwithadog - beach - kanagawa japan - 2024 June 21",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Playingfetchwithadog_-_beach_-_kanagawa_japan_-_2024_June_21.ogv",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/c/cf/Playingfetchwithadog_-_beach_-_kanagawa_japan_-_2024_June_21.ogv",
+      "author": "Nesnad",
+      "license": "CC BY-SA 4.0",
+      "sha256": "1b7fe3a5ad48fdc8c80b644a0f338759388768cb109cbae5f5fe33d384952183",
+      "dog": {"breed": "mixed", "age_stage": "adult"},
+      "expected": {"outcome": "refused", "refuse_rule": "B1"},
+      "label_confidence": "high",
+      "label_basis": "Video file has no audio track at all; the gate must refuse on B1 (and must not crash).",
+      "scored": true
+    },
+    {
+      "id": "husky-howling-car",
+      "title": "Howling Husky Dog",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Howling_Husky_Dog.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/4/4f/Howling_Husky_Dog.webm",
+      "author": "Klaudya Teodora",
+      "license": "CC0",
+      "sha256": "0c8de12b3534f95f3a133018245dedcc24254865eb489cde239988467ae554f7",
+      "dog": {"breed": "Siberian Husky", "age_stage": "adult"},
+      "expected": {"outcome": "translated", "accept_intents": ["attention_demand", "separation_distress", "greeting_excitement"]},
+      "label_confidence": "low",
+      "label_basis": "Relaxed husky in a car being petted, 'talking'/howling with mouth open. Huskies vocalize socially; the intent is genuinely ambiguous, so this clip is reported but not scored.",
+      "scored": false
+    }
+  ]
+}
