@@ -283,3 +283,56 @@ def test_ytdlp_command_is_locked_down():
     assert "--no-exec" in cmd and "--no-playlist" in cmd
     # URL is always the final argument, after "--", so it can never parse as a flag.
     assert cmd[-2:] == ["--", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
+
+
+def test_provider_post_retries_overload_then_succeeds(monkeypatch):
+    # A 503 "high demand" from a live provider should be retried, not treated
+    # as a hard failure that silently drops to offline mode.
+    import io
+    import urllib.error
+    import urllib.request
+
+    from barkgate import providers
+
+    calls = {"n": 0}
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise urllib.error.HTTPError(req.full_url, 503, "Service Unavailable", {}, None)
+        return _Resp(b'{"ok": true}')
+
+    monkeypatch.setattr(providers.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(providers.time, "sleep", lambda s: None)  # don't actually wait
+    req = urllib.request.Request("https://example.invalid/", data=b"{}", method="POST")
+    assert providers._post_json(req) == {"ok": True}
+    assert calls["n"] == 2
+
+
+def test_provider_post_does_not_retry_auth_errors(monkeypatch):
+    import urllib.error
+    import urllib.request
+
+    import pytest
+
+    from barkgate import providers
+
+    calls = {"n": 0}
+
+    def fake_urlopen(req, timeout=None):
+        calls["n"] += 1
+        raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, None)
+
+    monkeypatch.setattr(providers.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(providers.time, "sleep", lambda s: None)
+    req = urllib.request.Request("https://example.invalid/", data=b"{}", method="POST")
+    with pytest.raises(urllib.error.HTTPError):
+        providers._post_json(req)
+    assert calls["n"] == 1

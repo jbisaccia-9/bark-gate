@@ -140,6 +140,15 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     else:
         status = "PASS" if verdict.passed else "REFUSED"
         print(f"{status}  {packet.packet_id}")
+        # Make a silent offline fallback impossible to miss: the packet is still
+        # valid (audio-only, widened bounds), but it is NOT the live analysis asked for.
+        meta = packet.provider_meta or {}
+        requested, used = meta.get("requested_provider", ""), str(meta.get("used_provider", ""))
+        if requested and requested != "scripted" and not used.startswith(requested):
+            print(f"  WARNING:    live provider '{requested}' was not used - fell back to offline audio-only.")
+            print(f"              reason: {meta.get('fallback_reason', 'provider not configured')}")
+        else:
+            print(f"  Provider:   {used}")
         print(f"  Dog:        {packet.dog_profile.breed} ({packet.dog_profile.size_class}, {packet.dog_profile.age_stage}, {packet.dog_profile.sex})")
         print(f"  Intent:     {packet.primary_intent}")
         print(f"  Confidence: {packet.confidence.formatted_range()} ({packet.confidence.band_label})")

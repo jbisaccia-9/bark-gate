@@ -14,6 +14,8 @@ from __future__ import annotations
 import base64
 import json
 import os
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -34,7 +36,57 @@ Return ONLY valid JSON with these exact keys and allowed enum values:
   "frame_sharpness": 0.0 to 1.0,
   "visible_face_ratio": 0.0 to 1.0
 }
-Never guess an occluded channel; mark it "occluded"."""
+Never guess an occluded channel; mark it "occluded".
+Judge ears relative to this dog's natural ear type (given below): floppy/drop ears
+hang by default - only report "pinned_back" if they are clearly pulled back flat
+against the head; otherwise use "relaxed" or "forward_erect".
+A fence, bars, or mesh in front of the dog is not occlusion if the body part is
+still visible through it."""
+
+
+# Live provider calls can be slow (video understanding took ~30s in testing) and
+# overloaded services return 429/5xx transiently. These are tunable by env var.
+_RETRYABLE_HTTP = {429, 500, 502, 503, 504}
+
+
+def _provider_timeout_sec() -> float:
+    try:
+        return max(5.0, float(os.environ.get("BARKGATE_PROVIDER_TIMEOUT_SEC", "90")))
+    except ValueError:
+        return 90.0
+
+
+def _post_json(req: urllib.request.Request, *, attempts: int = 3) -> dict[str, Any]:
+    """POST and parse JSON, retrying overload errors with exponential backoff.
+
+    Backoff waits 2s, then 4s between attempts. Non-retryable errors (bad key,
+    bad request) raise immediately so the pipeline can fall back to offline.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=_provider_timeout_sec()) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code not in _RETRYABLE_HTTP or attempt == attempts:
+                raise
+        except (TimeoutError, urllib.error.URLError):
+            if attempt == attempts:
+                raise
+        time.sleep(2 ** attempt)
+    raise RuntimeError("unreachable")
+
+
+# Inline request bodies are capped at 20 MB by Gemini; base64 inflates bytes by
+# 4/3, so ~14 MB of raw video is the largest clip that fits with the prompt.
+GEMINI_INLINE_VIDEO_MAX_BYTES = 14 * 1024 * 1024
+_VIDEO_MIME = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".mkv": "video/x-matroska", ".avi": "video/x-msvideo"}
+
+
+def _profile_hint(profile: DogProfile) -> str:
+    return (
+        f"Dog profile: {profile.breed} ({profile.size_class}, {profile.age_stage}, {profile.sex}); "
+        f"natural ear type: {profile.ear_type}, tail type: {profile.tail_type}, coat: {profile.coat_occlusion}."
+    )
 
 
 def _parse_json_block(text: str) -> dict[str, Any]:
@@ -63,44 +115,40 @@ def _extract_gemini(
     parts: list[dict[str, Any]] = [
         {
             "text": (
-                f"{EXTRACTION_PROMPT}\n\n"
-                f"Dog profile: {profile.breed} ({profile.size_class}, {profile.age_stage}, {profile.sex}). "
+                f"{EXTRACTION_PROMPT}\n\n{_profile_hint(profile)} "
                 f"Measured acoustics: F0={acoustics.f0_mean_hz}Hz (z={acoustics.normalized_pitch_z:+.2f}), "
                 f"contour={acoustics.intonation_contour}, roughness={acoustics.spectral_roughness}."
             )
         }
     ]
-    if keyframes:
+    # Gemini's advantage is native video+audio understanding, so send the clip
+    # itself when it fits inline; otherwise fall back to sampled keyframes.
+    mime = _VIDEO_MIME.get(media_path.suffix.lower())
+    if mime and media_path.stat().st_size <= GEMINI_INLINE_VIDEO_MAX_BYTES:
+        parts.append(
+            {"inline_data": {"mime_type": mime, "data": base64.b64encode(media_path.read_bytes()).decode("ascii")}}
+        )
+    else:
         for kf in keyframes[:4]:
             parts.append(
-                {
-                    "inline_data": {
-                        "mime_type": "image/jpeg",
-                        "data": base64.b64encode(kf.read_bytes()).decode("ascii"),
-                    }
-                }
+                {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(kf.read_bytes()).decode("ascii")}}
             )
-    elif media_path.suffix.lower() in (".mp4", ".mov", ".webm") and media_path.stat().st_size < 15 * 1024 * 1024:
-        mime = "video/mp4" if media_path.suffix.lower() == ".mp4" else "video/webm"
-        parts.append(
-            {
-                "inline_data": {
-                    "mime_type": mime,
-                    "data": base64.b64encode(media_path.read_bytes()).decode("ascii"),
-                }
-            }
-        )
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    body = json.dumps({"contents": [{"parts": parts}]}).encode("utf-8")
+    body = json.dumps(
+        {
+            "contents": [{"parts": parts}],
+            # Ask for raw JSON (no markdown fences) so parsing is reliable.
+            "generationConfig": {"responseMimeType": "application/json"},
+        }
+    ).encode("utf-8")
     req = urllib.request.Request(
         url,
         data=body,
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
+    payload = _post_json(req)
     text = payload["candidates"][0]["content"]["parts"][0]["text"]
     return _parse_json_block(text)
 
@@ -131,8 +179,7 @@ def _extract_anthropic(
         {
             "type": "text",
             "text": (
-                f"{EXTRACTION_PROMPT}\n\n"
-                f"Dog profile: {profile.breed} ({profile.size_class}, {profile.age_stage}). "
+                f"{EXTRACTION_PROMPT}\n\n{_profile_hint(profile)} "
                 f"Acoustics: F0={acoustics.f0_mean_hz}Hz (z={acoustics.normalized_pitch_z:+.2f}), "
                 f"contour={acoustics.intonation_contour}."
             ),
@@ -152,8 +199,7 @@ def _extract_anthropic(
         },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
+    payload = _post_json(req)
     text = payload["content"][0]["text"]
     return _parse_json_block(text)
 
@@ -172,8 +218,7 @@ def _extract_openai(
         {
             "type": "text",
             "text": (
-                f"{EXTRACTION_PROMPT}\n\n"
-                f"Dog profile: {profile.breed} ({profile.size_class}, {profile.age_stage}). "
+                f"{EXTRACTION_PROMPT}\n\n{_profile_hint(profile)} "
                 f"Acoustics: F0={acoustics.f0_mean_hz}Hz (z={acoustics.normalized_pitch_z:+.2f})."
             ),
         }
@@ -191,8 +236,7 @@ def _extract_openai(
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
+    payload = _post_json(req)
     text = payload["choices"][0]["message"]["content"]
     return _parse_json_block(text)
 
@@ -250,5 +294,11 @@ def extract_visual_cues(
         "frame_sharpness": 0.0,
         "visible_face_ratio": 0.0,
     }
-    meta["note"] = "no keyframes or sidecar visual cues; scored in audio-only mode with widened bounds"
+    if meta.get("fallback_reason"):
+        meta["note"] = (
+            f"live provider '{provider}' failed ({meta['fallback_reason']}); "
+            "scored in audio-only mode with widened bounds"
+        )
+    else:
+        meta["note"] = "no live provider or sidecar visual cues; scored in audio-only mode with widened bounds"
     return build_visual_cues(audio_only_raw, profile, provider_used="scripted_audio_only"), meta
