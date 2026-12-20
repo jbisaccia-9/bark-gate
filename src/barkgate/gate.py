@@ -58,6 +58,10 @@ DISMISSIVE_WELFARE_PHRASES = (
 )
 
 
+# Minimum harmonics-to-noise ratio for a clip whose ONLY vocalization is one burst.
+SINGLE_BURST_MIN_HNR_DB = 3.0
+
+
 def _check_b1_signal(packet: TranslationPacket, data_dir: Path | None = None) -> RuleResult:
     m = packet.media
     ac = packet.acoustics
@@ -73,6 +77,17 @@ def _check_b1_signal(packet: TranslationPacket, data_dir: Path | None = None) ->
         )
     if ac.f0_mean_hz <= 0.0:
         return RuleResult("B1", False, "missing extracted fundamental frequency (f0_mean_hz <= 0)")
+    # One short NOISY burst is too little to translate: a pant, a sniff, a
+    # collar jingle or someone handling the camera produce exactly that, and
+    # a single breath was passing as a "bark". A lone burst must be clearly
+    # voiced (tonal, like a yelp or whine) to count on its own.
+    if ac.bark_count == 1 and ac.hnr_db < SINGLE_BURST_MIN_HNR_DB:
+        return RuleResult(
+            "B1",
+            False,
+            f"only one vocalization burst and it is not clearly voiced (HNR {ac.hnr_db:.1f} dB < "
+            f"{SINGLE_BURST_MIN_HNR_DB:.0f} dB) - too little signal to translate",
+        )
 
     # If a data directory is supplied and the source clip exists there, verify content hash matches.
     if data_dir is not None and m.source_relpath:

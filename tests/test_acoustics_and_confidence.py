@@ -255,3 +255,58 @@ def test_isolated_tonal_yelp_still_scores_pain():
     yelp = dict(REAL_LAB_SPEAK, hnr_db=6.0, spectral_roughness=0.30, bark_count=2, normalized_pitch_z=2.0)
     scores = _score_acoustics(_real_ac(**yelp), resolve_dog_profile("Labrador Retriever"))
     assert scores["pain_or_discomfort"] >= 0.39
+
+
+# Measured features (rounded) from held-out clips that exposed the fallbacks.
+REAL_POM_TIED = dict(f0_mean_hz=1096, intonation_contour="modulated", hnr_db=3.2, spectral_roughness=0.60, bark_count=9, mean_bark_duration_sec=0.16, inter_bark_interval_sec=0.58, snr_db=22.2, baseline_f0_hz=680, normalized_pitch_z=3.2)
+REAL_PANT = dict(f0_mean_hz=1131, intonation_contour="falling", hnr_db=-1.4, spectral_roughness=0.85, bark_count=1, mean_bark_duration_sec=0.22, inter_bark_interval_sec=0.0, snr_db=10.4, baseline_f0_hz=245, normalized_pitch_z=15.27)
+NO_VOICE = dict(f0_mean_hz=0.0, intonation_contour="flat", hnr_db=0.0, spectral_roughness=0.78, bark_count=0, mean_bark_duration_sec=0.0, inter_bark_interval_sec=0.0, snr_db=25.0, baseline_f0_hz=245, normalized_pitch_z=0.0)
+
+
+def test_no_voiced_audio_casts_no_acoustic_vote():
+    # Silence/chewing used to score as territorial because the "no data"
+    # defaults (roughness 0.78, flat contour) looked like a harsh alarm bark.
+    from barkgate.confidence import _score_acoustics
+
+    scores = _score_acoustics(_real_ac(**NO_VOICE), resolve_dog_profile("German Shepherd"))
+    assert len(set(scores.values())) == 1, scores
+
+
+def test_slow_harsh_barking_is_not_an_alarm_volley():
+    # Tied-outside barking: as harsh as an alarm, but ~0.6 s apart.
+    assert _audio_top(REAL_POM_TIED, "Pomeranian") != "territorial_alert"
+    # ...while rapid harsh barking still is (guards against over-correcting).
+    assert _audio_top(REAL_FENCE) == "territorial_alert"
+
+
+def _gate_packet(tmp_path: Path, **acoustic_overrides):
+    import copy
+
+    from barkgate.pipeline import analyze_clip
+    from barkgate.seed import seed_corpus
+
+    data_dir = tmp_path / "data"
+    seed_corpus(data_dir)
+    wav = data_dir / "clips" / "03-frenchie-attention-docked.wav"
+    packet = copy.deepcopy(analyze_clip(media_path=wav, safe_relpath="data/clips/03-frenchie-attention-docked.wav"))
+    for key, value in acoustic_overrides.items():
+        setattr(packet.acoustics, key, value)
+    packet.acoustics.vocalization_windows = packet.acoustics.vocalization_windows[: packet.acoustics.bark_count]
+    return packet
+
+
+def test_b1_refuses_a_single_noisy_burst(tmp_path: Path):
+    # One breath from a panting dog was passing B1 as a 1,131 Hz "bark".
+    from barkgate.gate import evaluate_packet
+
+    pant = _gate_packet(tmp_path, bark_count=1, hnr_db=REAL_PANT["hnr_db"])
+    verdict = evaluate_packet(pant)
+    assert "B1" in verdict.failed_rules
+
+
+def test_b1_still_accepts_a_single_clearly_voiced_cry(tmp_path: Path):
+    # A lone tonal yelp/whine is real signal and must keep passing B1.
+    from barkgate.gate import _check_b1_signal
+
+    yelp = _gate_packet(tmp_path, bark_count=1, hnr_db=6.0)
+    assert _check_b1_signal(yelp).passed is True

@@ -164,11 +164,14 @@ not scored. Nothing has been tuned on these clips.
 
 Results, 2 repeats per clip, 7 scored clips:
 
-| provider | tuning (in-sample) | **held-out** |
-|---|---|---|
-| offline (audio only) | 12/12 | **6/14** |
-| `gemini-3.8-flash` | 12/12 | **6/14** |
-| `claude-sonnet-5-5` | 12/12 | **4/14** |
+| provider | tuning (in-sample) | **held-out, first run** | held-out after the B1/fallback fix* |
+|---|---|---|---|
+| offline (audio only) | 12/12 | **6/14** | 10/14 |
+| `gemini-3.8-flash` | 12/12 | **6/14** | 8/14 |
+| `claude-sonnet-5-5` | 12/12 | **4/14** | 8/14 |
+
+\* The last column is no longer a clean held-out number: the fix came after
+seeing these clips. The first-run column is the honest one.
 
 What the held-out run showed:
 
@@ -187,10 +190,26 @@ What the held-out run showed:
 - **Refusing silence works.** Snoring and chewing were refused on B1 by every
   provider.
 
-Next steps (not done yet): require more than one burst, plus a harmonic
-check, before B1 passes; stop defaulting to territorial when evidence is
-thin; let strong visual play cues override the audio; then test on a *new*
-held-out set, because fixing these rules uses up this one.
+What the fix changed (tuning set and seeded demo unchanged):
+
+- **B1 refuses a lone noisy burst.** If the only vocalization is a single
+  burst, it must be clearly voiced (HNR ≥ 3 dB, like a yelp or whine) to
+  count. Panting is now refused. *Trade-off:* the puppy's single, harsh real
+  bark is refused too. One noisy burst can't be told apart from a breath, so
+  bark-gate now declines it rather than guess.
+- **No voiced audio = no acoustic vote.** Silence used to look like a harsh,
+  flat alarm bark (roughness defaulted to 0.78), so territorial won by
+  default. Now every intent stays even.
+- **An alarm volley must be rapid.** "Harsh repeated barking = alert" now
+  needs barks less than 0.40 s apart on average. The tied-up Pomeranian
+  (0.58 s apart) now reads as `attention_demand`; the fence dog (0.10 s)
+  stays `territorial_alert`.
+
+Still wrong: the play fight (low, harsh play growls still read as
+territorial, and the live models' play cues don't outweigh the audio), and
+the wind-only sled clip, where both live models now claim
+`attention_demand` at about 40%. Next: let strong visual play cues override
+the audio, and test on a *new* held-out set.
 
 Known gaps: Commons has no openly licensed clips of pain, resource guarding,
 fear, or greeting with clean dog audio. This is a small smoke-test set, not a

@@ -26,6 +26,7 @@ MIN_CONFIDENCE_PCT = 10.0
 # Caps applied when the evidence is internally inconsistent (see infer_intent_and_confidence).
 PARTIAL_AGREEMENT_CAP_PCT = 72.0   # audio & vision favour different (if related) intents
 UNRESOLVED_WELFARE_CAP_PCT = 60.0  # a pain/fear/guarding cue is visible but the verdict ignores it
+ALERT_MAX_GAP_SEC = 0.40           # harsh barking only counts as an alarm volley if this rapid
 
 # Individual visual cues that, on their own, warrant a calm welfare check -
 # mapped to the welfare intent whose note fits them. A single pain squint must
@@ -54,6 +55,12 @@ def welfare_cues(vis: VisualCues) -> list[tuple[str, str, str]]:
 def _score_acoustics(ac: AcousticFeatures, profile: DogProfile) -> dict[str, float]:
     """Score candidate intents purely from breed/age/sex-normalized acoustic features."""
     scores: dict[str, float] = {k: 0.05 for k in CANONICAL_INTENTS if k != "uncertain_inconclusive"}
+    # No voiced audio = no acoustic vote. Without this, the "no data" defaults
+    # (roughness 0.78 from a 0 dB HNR, contour "flat") looked exactly like a
+    # harsh flat alarm bark, so silence, snoring and chewing all scored as
+    # territorial_alert. Every intent stays at the same baseline instead.
+    if ac.bark_count < 1 or ac.f0_mean_hz <= 0.0:
+        return scores
     z = ac.normalized_pitch_z
     rough = ac.spectral_roughness
     contour = ac.intonation_contour
@@ -84,10 +91,13 @@ def _score_acoustics(ac: AcousticFeatures, profile: DogProfile) -> dict[str, flo
         scores["resource_guarding"] += 0.16
     if count >= 3 and dur <= 0.32 and rough >= 0.42:
         scores["territorial_alert"] += 0.18
-    # Harsh, short, repeated barking is the classic alarm/alert pattern at ANY
-    # pitch. Real territorial barks are often not low for the breed, so the
-    # low-pitch rule above alone misses them.
-    if count >= 3 and dur <= 0.30 and rough >= 0.50:
+    # Harsh, short, RAPID, repeated barking is the classic alarm/alert pattern
+    # at ANY pitch. Real territorial barks are often not low for the breed, so
+    # the low-pitch rule above alone misses them. "Rapid" matters: most real
+    # barks are this harsh, and slow-paced harsh barking (a dog tied outside a
+    # shop, ~0.6 s between barks) is the attention/"come back" pattern, not an
+    # alarm. ALERT_MAX_GAP_SEC is the mean gap between barks.
+    if count >= 3 and dur <= 0.30 and rough >= 0.50 and ibi <= ALERT_MAX_GAP_SEC:
         scores["territorial_alert"] += 0.25
         scores["fearful_warning"] += 0.08
 
