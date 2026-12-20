@@ -82,6 +82,27 @@ GEMINI_INLINE_VIDEO_MAX_BYTES = 14 * 1024 * 1024
 _VIDEO_MIME = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".mkv": "video/x-matroska", ".avi": "video/x-msvideo"}
 
 
+# JSON schema mirroring EXTRACTION_PROMPT. Sent as Claude structured output
+# (output_config.format) so the reply is guaranteed-valid JSON restricted to the
+# allowed DogFACS values - no fenced markdown, no invented labels.
+_CHANNELS = ["ears", "eyes_brow", "mouth_muzzle", "posture", "tail"]
+VISUAL_CUES_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "ears": {"type": "string", "enum": ["forward_erect", "relaxed", "pinned_back", "rotated", "occluded"]},
+        "eyes_brow": {"type": "string", "enum": ["soft_blinking", "hard_stare", "whale_eye", "inner_brow_raise", "squinting_pain", "occluded"]},
+        "mouth_muzzle": {"type": "string", "enum": ["relaxed_open", "play_grin", "tense_closed", "lip_curl_snarl", "lip_lick_yawn", "occluded"]},
+        "posture": {"type": "string", "enum": ["play_bow", "stiff_forward", "neutral_loose", "crouched_back", "hunched_guarding", "occluded"]},
+        "tail": {"type": "string", "enum": ["loose_wag", "high_stiff", "tucked_low", "rapid_low_wag", "neutral", "occluded"]},
+        "occluded_channels": {"type": "array", "items": {"type": "string", "enum": _CHANNELS}},
+        "frame_sharpness": {"type": "number"},
+        "visible_face_ratio": {"type": "number"},
+    },
+    "required": ["ears", "eyes_brow", "mouth_muzzle", "posture", "tail", "occluded_channels", "frame_sharpness", "visible_face_ratio"],
+    "additionalProperties": False,
+}
+
+
 def _profile_hint(profile: DogProfile) -> str:
     return (
         f"Dog profile: {profile.breed} ({profile.size_class}, {profile.age_stage}, {profile.sex}); "
@@ -187,7 +208,24 @@ def _extract_anthropic(
     )
 
     body = json.dumps(
-        {"model": model, "max_tokens": 512, "messages": [{"role": "user", "content": content}]}
+        {
+            "model": model,
+            # Current Claude models think before answering and the thinking
+            # counts against max_tokens - 512 left no room for the JSON (it
+            # was cut off after 457 thinking tokens). 16000 is a ceiling, not
+            # a cost: you pay only for tokens actually produced.
+            "max_tokens": 16000,
+            "output_config": {
+                # Thinking can't be turned off on these models; "low" effort
+                # keeps it short, which suits a quick visual classification.
+                "effort": "low",
+                "format": {"type": "json_schema", "schema": VISUAL_CUES_SCHEMA},
+            },
+            # If a safety classifier declines, the API re-runs the request on a
+            # suitable fallback model instead of returning nothing.
+            "fallbacks": "default",
+            "messages": [{"role": "user", "content": content}],
+        }
     ).encode("utf-8")
     req = urllib.request.Request(
         "https://api.anthropic.com/v1/messages",
@@ -196,11 +234,19 @@ def _extract_anthropic(
             "Content-Type": "application/json",
             "x-api-key": api_key,
             "anthropic-version": "2023-06-01",
+            "anthropic-beta": "server-side-fallback-2026-07-01",
         },
         method="POST",
     )
     payload = _post_json(req)
-    text = payload["content"][0]["text"]
+    stop = payload.get("stop_reason")
+    if stop == "refusal":
+        raise RuntimeError(f"Claude declined the request (stop_details={payload.get('stop_details')}).")
+    if stop == "max_tokens":
+        raise RuntimeError("Claude hit max_tokens before finishing the JSON answer.")
+    # The reply can contain thinking blocks before the answer; only "text"
+    # blocks hold the JSON, so join those and ignore everything else.
+    text = "".join(b.get("text", "") for b in payload.get("content", []) if b.get("type") == "text")
     return _parse_json_block(text)
 
 
