@@ -183,7 +183,8 @@
         </div>
         <div class="stage-controls">
           <button type="button" id="playPauseBtn" class="mini-btn">Play</button>
-          <button type="button" id="muteBtn" class="mini-btn">Unmute</button>
+          <button type="button" id="muteBtn" class="mini-btn active">Audio: On</button>
+          <input type="range" id="volumeSlider" min="0" max="100" value="100" title="Playback volume" style="width:76px;padding:0;accent-color:var(--accent);cursor:pointer;">
           <button type="button" id="overlayToggleBtn" class="mini-btn active">HUD Overlay: On</button>
           <select id="subLangSelect" class="mini-select" title="Overlay subtitle language">
             <option value="en">Sub: EN</option>
@@ -202,6 +203,8 @@
         <iframe id="stageYoutube" allow="autoplay; encrypted-media" allowfullscreen style="display:none;"></iframe>
         <audio id="stageAudio" preload="metadata" style="display:none;"></audio>
         <canvas id="hudCanvas"></canvas>
+
+        <button type="button" id="unmuteBanner" style="display:none;position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:5;width:auto;padding:6px 14px;border-radius:999px;border:1px solid var(--warn);background:rgba(12,16,24,.92);color:var(--warn);font-size:12px;font-weight:700;cursor:pointer;">Browser muted autoplay — Click to enable dog audio</button>
 
         <div id="hudLayer" class="hud-layer">
           <div class="hud-top">
@@ -532,10 +535,8 @@ function renderTimeline(packet) {
       el.addEventListener("click", (ev) => {
         ev.stopPropagation();
         const m = activeMedia();
-        ensureAnalyser(m);
         m.currentTime = w[0];
-        m.play().catch(() => {});
-        syncPlayButtons();
+        playWithAudio(m);
       });
       bar.appendChild(el);
     });
@@ -545,10 +546,37 @@ function renderTimeline(packet) {
   }
 }
 
+let userMuted = false;
+let userVolume = 1.0;
+
+function applyAudioSettings(m) {
+  m.muted = userMuted;
+  m.volume = userVolume;
+}
+
+async function playWithAudio(m) {
+  const banner = document.getElementById("unmuteBanner");
+  applyAudioSettings(m);
+  if (!userMuted) ensureAnalyser(m);
+  try {
+    await m.play();
+    if (banner) banner.style.display = "none";
+  } catch (_) {
+    // Only fall back to muted autoplay if browser autoplay policy blocks sound
+    m.muted = true;
+    try { await m.play(); } catch (_) {}
+    if (!userMuted && banner) banner.style.display = "inline-block";
+  }
+  syncPlayButtons();
+}
+
 function syncPlayButtons() {
   const m = activeMedia();
+  const muteBtn = document.getElementById("muteBtn");
   document.getElementById("playPauseBtn").textContent = m.paused ? "Play" : "Pause";
-  document.getElementById("muteBtn").textContent = m.muted ? "Unmute" : "Mute";
+  const isMuted = m.muted || userMuted || m.volume === 0;
+  muteBtn.textContent = isMuted ? "Audio: Muted" : "Audio: On";
+  muteBtn.classList.toggle("active", !isMuted);
 }
 
 function setAnalyzingState(active) {
@@ -576,13 +604,13 @@ function setAnalyzingState(active) {
       if (stepIdx < ANALYSIS_STEPS.length - 1) { stepIdx++; applyStep(); }
     }, 650);
 
-    // Automatically loop & play the dog video right while the AI is analyzing it!
-    const m = activeMedia();
-    m.loop = true;
-    m.muted = true;
-    m.currentTime = 0;
-    m.play().catch(() => {});
-    syncPlayButtons();
+    // Loop & play the dog video WITH its audio track during analysis!
+    if (!isYoutubePreview) {
+      const m = activeMedia();
+      m.loop = true;
+      m.currentTime = 0;
+      playWithAudio(m);
+    }
   } else {
     progEl.style.display = "none";
     const m = activeMedia();
@@ -607,17 +635,19 @@ function loadLocalFilePreview(file) {
   if (isVideoMode) {
     videoEl.style.display = "block";
     videoEl.src = objectUrl;
+    applyAudioSettings(videoEl);
     videoEl.load();
   } else {
     videoEl.style.display = "none";
     audioEl.src = objectUrl;
+    applyAudioSettings(audioEl);
     audioEl.load();
   }
   document.getElementById("chosenFile").textContent = `${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
   document.getElementById("stageTitle").textContent = file.name;
   document.getElementById("stageSub").textContent = isVideoMode
-    ? "Ready — video will play continuously with live AI scanning HUD during analysis"
-    : "Audio clip loaded — waveform visualizer ready";
+    ? "Ready — video & dog audio will play live with the AI scanning HUD during analysis"
+    : "Audio clip loaded — live bark audio + waveform visualizer ready";
   activePacket = null;
   activeVerdict = null;
   renderTimeline(null);
@@ -632,9 +662,10 @@ function loadUrlLivePreview(url) {
     isYoutubePreview = true;
     videoEl.style.display = "none";
     ytEl.style.display = "block";
-    ytEl.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytId)}?autoplay=1&mute=1&loop=1&playlist=${encodeURIComponent(ytId)}&rel=0`;
+    const muteFlag = userMuted ? 1 : 0;
+    ytEl.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytId)}?autoplay=1&mute=${muteFlag}&loop=1&playlist=${encodeURIComponent(ytId)}&rel=0`;
     document.getElementById("stageTitle").textContent = `YouTube Video (${ytId})`;
-    document.getElementById("stageSub").textContent = "Playing YouTube preview under live scanning HUD while fetching & running DSP + DogFACS…";
+    document.getElementById("stageSub").textContent = "Playing YouTube video + audio under live scanning HUD while fetching & running DSP + DogFACS…";
     return;
   }
   hideYoutubePreview();
@@ -643,9 +674,10 @@ function loadUrlLivePreview(url) {
     isVideoMode = true;
     videoEl.style.display = "block";
     videoEl.src = url;
+    applyAudioSettings(videoEl);
     videoEl.load();
     document.getElementById("stageTitle").textContent = "Web Video URL";
-    document.getElementById("stageSub").textContent = "Streaming remote video preview under live scanning HUD…";
+    document.getElementById("stageSub").textContent = "Streaming remote video + audio under live scanning HUD…";
   } else {
     isVideoMode = false;
     videoEl.style.display = "none";
@@ -661,15 +693,17 @@ function loadServerPlayback(playbackUrl, playbackIsVideo, title) {
   if (isVideoMode) {
     videoEl.style.display = "block";
     videoEl.src = playbackUrl;
+    applyAudioSettings(videoEl);
     videoEl.load();
   } else {
     videoEl.style.display = "none";
     audioEl.src = playbackUrl;
+    applyAudioSettings(audioEl);
     audioEl.load();
   }
   document.getElementById("stageTitle").textContent = title;
-  document.getElementById("stageSub").textContent = "Downloaded locally & gated — click Play or jump to any blue vocalization burst below";
-  syncPlayButtons();
+  document.getElementById("stageSub").textContent = "Downloaded locally & gated — playing with audio; click any blue vocalization burst to jump";
+  playWithAudio(activeMedia());
 }
 
 function loadSeededClip(item) {
@@ -818,15 +852,34 @@ fileInput.addEventListener("change", () => {
 // Stage playback controls
 document.getElementById("playPauseBtn").addEventListener("click", () => {
   const m = activeMedia();
-  ensureAnalyser(m);
-  if (m.paused) m.play().catch(() => {});
-  else m.pause();
-  syncPlayButtons();
+  if (m.paused) playWithAudio(m);
+  else { m.pause(); syncPlayButtons(); }
 });
 document.getElementById("muteBtn").addEventListener("click", () => {
+  userMuted = !userMuted;
   const m = activeMedia();
-  m.muted = !m.muted;
-  if (!m.muted) ensureAnalyser(m);
+  applyAudioSettings(m);
+  if (!userMuted) {
+    ensureAnalyser(m);
+    document.getElementById("unmuteBanner").style.display = "none";
+  }
+  syncPlayButtons();
+});
+document.getElementById("volumeSlider").addEventListener("input", (e) => {
+  userVolume = Math.max(0, Math.min(1, Number(e.target.value) / 100));
+  if (userVolume > 0 && userMuted) userMuted = false;
+  applyAudioSettings(videoEl);
+  applyAudioSettings(audioEl);
+  if (!userMuted) ensureAnalyser(activeMedia());
+  syncPlayButtons();
+});
+document.getElementById("unmuteBanner").addEventListener("click", () => {
+  userMuted = false;
+  const m = activeMedia();
+  applyAudioSettings(m);
+  ensureAnalyser(m);
+  m.play().catch(() => {});
+  document.getElementById("unmuteBanner").style.display = "none";
   syncPlayButtons();
 });
 document.getElementById("overlayToggleBtn").addEventListener("click", (e) => {
@@ -845,10 +898,8 @@ document.getElementById("timelineBar").addEventListener("click", (e) => {
   const m = activeMedia();
   const dur = (m.duration && isFinite(m.duration)) ? m.duration : (activePacket ? activePacket.media.duration_sec : 0);
   if (dur > 0) {
-    ensureAnalyser(m);
     m.currentTime = frac * dur;
-    m.play().catch(() => {});
-    syncPlayButtons();
+    playWithAudio(m);
   }
 });
 [videoEl, audioEl].forEach(el => {

@@ -151,7 +151,10 @@ def test_web_ui_ships_playback_and_hud_overlay():
         'id="dropzone"',
         'id="mediaUrl"',
         'id="tabUrl"',
+        'id="volumeSlider"',
+        'id="unmuteBanner"',
         'id="subLangSelect"',
+        "function playWithAudio",
         "/api/analyze-url",
         "createMediaElementSource",
     ):

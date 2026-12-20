@@ -141,7 +141,11 @@ def download_media_from_url(
         )
 
     out_tmpl = str(dest_dir / f"url_{token}.%(ext)s")
-    fmt = f"best[ext=mp4][filesize<={max_mb}M]/best[filesize<={max_mb}M]/best[ext=mp4]/best"
+    fmt = (
+        f"best[ext=mp4][acodec!=none][vcodec!=none][filesize<={max_mb}M]/"
+        f"bestvideo[ext=mp4]+bestaudio[ext=m4a]/"
+        f"best[acodec!=none][filesize<={max_mb}M]/best[acodec!=none]/best"
+    )
     cmd = [
         "yt-dlp",
         "--no-playlist",
