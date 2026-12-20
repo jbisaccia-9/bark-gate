@@ -15,6 +15,7 @@ from typing import Any
 
 from . import SUPPORTED_LANGUAGES
 from .config import AppConfig
+from .confidence import welfare_cues
 from .models import AcousticFeatures, ConfidenceEstimate, DogProfile, LanguageTranslation, VisualCues
 
 # Offline verified, ethology-grounded translations across all 9 canonical intents x 7 languages.
@@ -204,7 +205,15 @@ def build_translations(
     conf_str = confidence.formatted_range()
     cue_en = _cue_summary_en(ac, vis, profile)
 
-    welfare_key = intent if intent in WELFARE_NOTES else ("fearful_warning" if welfare_flag else "")
+    if intent in WELFARE_NOTES:
+        welfare_key = intent
+    elif welfare_flag:
+        # Non-welfare verdict flagged by a visible cue: use the note matching that
+        # cue (a pain squint gets the pain note, not the generic fear note).
+        cues = welfare_cues(vis)
+        welfare_key = cues[0][2] if cues else "fearful_warning"
+    else:
+        welfare_key = ""
     welfare_en = WELFARE_NOTES.get(welfare_key, {}).get("en", "") if welfare_flag else ""
 
     base_en = custom_en_override or OFFLINE_TRANSLATIONS[intent]["en"]

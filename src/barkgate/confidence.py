@@ -23,6 +23,33 @@ from .models import (
 EPISTEMIC_CAP_PCT = 85.0
 MIN_CONFIDENCE_PCT = 10.0
 
+# Caps applied when the evidence is internally inconsistent (see infer_intent_and_confidence).
+PARTIAL_AGREEMENT_CAP_PCT = 72.0   # audio & vision favour different (if related) intents
+UNRESOLVED_WELFARE_CAP_PCT = 60.0  # a pain/fear/guarding cue is visible but the verdict ignores it
+
+# Individual visual cues that, on their own, warrant a calm welfare check -
+# mapped to the welfare intent whose note fits them. A single pain squint must
+# never vanish just because other cues outvoted it in the ranking.
+WELFARE_VISUAL_CUES: dict[tuple[str, str], str] = {
+    ("eyes_brow", "squinting_pain"): "pain_or_discomfort",
+    ("eyes_brow", "whale_eye"): "fearful_warning",
+    ("posture", "crouched_back"): "fearful_warning",
+    ("tail", "tucked_low"): "fearful_warning",
+    ("mouth_muzzle", "lip_curl_snarl"): "resource_guarding",
+    ("posture", "hunched_guarding"): "resource_guarding",
+}
+
+
+def welfare_cues(vis: VisualCues) -> list[tuple[str, str, str]]:
+    """Return (channel, value, welfare_intent) for every welfare-relevant visible cue."""
+    found = []
+    for channel in ("eyes_brow", "posture", "tail", "mouth_muzzle"):
+        value = getattr(vis, channel)
+        intent = WELFARE_VISUAL_CUES.get((channel, value))
+        if intent:
+            found.append((channel, value, intent))
+    return found
+
 
 def _score_acoustics(ac: AcousticFeatures, profile: DogProfile) -> dict[str, float]:
     """Score candidate intents purely from breed/age/sex-normalized acoustic features."""
@@ -218,6 +245,10 @@ def infer_intent_and_confidence(
     alert_defensive_set = {"territorial_alert", "resource_guarding", "fearful_warning"}
     distress_set = {"pain_or_discomfort", "separation_distress", "fearful_warning"}
 
+    # partial_agreement: the two modalities favour DIFFERENT intents from the same
+    # family (e.g. audio=play, vision=attention). That is weaker evidence than
+    # true agreement, so it earns less credit and can never reach "high_calibrated".
+    partial_agreement = False
     if observable_visual_channels <= 1:
         agreement = 0.55
         modality_conflict = False
@@ -229,8 +260,9 @@ def infer_intent_and_confidence(
         or (ac_top in alert_defensive_set and vis_top in alert_defensive_set)
         or (ac_top in distress_set and vis_top in distress_set)
     ):
-        agreement = 0.78
+        agreement = 0.65
         modality_conflict = False
+        partial_agreement = True
     else:
         agreement = 0.35
         modality_conflict = True
@@ -267,6 +299,8 @@ def infer_intent_and_confidence(
         penalties.append(f"occluded_visual_channels({','.join(vis.occluded_channels)})")
     if modality_conflict:
         penalties.append(f"audio_visual_conflict(audio={ac_top},vision={vis_top})")
+    if partial_agreement:
+        penalties.append(f"audio_visual_partial_agreement(audio={ac_top},vision={vis_top})")
     if not profile.confirmed:
         penalties.append("unconfirmed_dog_profile")
 
@@ -290,6 +324,18 @@ def infer_intent_and_confidence(
         effective_cap = min(effective_cap, 65.0)
     if modality_conflict:
         effective_cap = min(effective_cap, 62.0)
+    if partial_agreement:
+        effective_cap = min(effective_cap, PARTIAL_AGREEMENT_CAP_PCT)
+    # A welfare cue the top-ranked intent doesn't account for means the scene is
+    # not understood well enough for confident output. (Checked on the fused
+    # ranking before the uncertain_inconclusive downgrade below.)
+    unresolved_welfare = [
+        (ch, val, w) for ch, val, w in welfare_cues(vis) if top_intent not in WELFARE_SENSITIVE_INTENTS
+    ]
+    if unresolved_welfare:
+        effective_cap = min(effective_cap, UNRESOLVED_WELFARE_CAP_PCT)
+        cue_list = ",".join(f"{ch}={val}" for ch, val, _ in unresolved_welfare)
+        penalties.append(f"unresolved_welfare_cue({cue_list})")
 
     point_pct = round(max(MIN_CONFIDENCE_PCT, min(effective_cap, raw_conf)), 1)
 
@@ -314,7 +360,7 @@ def infer_intent_and_confidence(
     if point_pct < 38.0 or (modality_conflict and ac.snr_db < 9.5):
         final_intent = "uncertain_inconclusive"
 
-    if point_pct >= 68.0 and not modality_conflict:
+    if point_pct >= 68.0 and not (modality_conflict or partial_agreement or unresolved_welfare):
         band = "high_calibrated"
     elif point_pct >= 52.0:
         band = "moderate"
@@ -342,8 +388,12 @@ def infer_intent_and_confidence(
         for intent, sc in ranked[1:3]
     ]
 
-    welfare_flag = final_intent in WELFARE_SENSITIVE_INTENTS or (
-        second_intent in WELFARE_SENSITIVE_INTENTS and second_score >= 0.58
+    welfare_flag = (
+        final_intent in WELFARE_SENSITIVE_INTENTS
+        or (second_intent in WELFARE_SENSITIVE_INTENTS and second_score >= 0.58)
+        # Any visible pain/fear/guarding cue triggers the calm welfare note even
+        # when another intent wins - erring toward "please check on your dog".
+        or bool(welfare_cues(vis))
     )
     citations = _build_evidence_citations(ac, vis, profile)
     return final_intent, secondary, confidence, citations, welfare_flag

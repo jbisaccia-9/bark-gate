@@ -7,8 +7,8 @@ Generated 2026-12-20 by `scripts/make_results.py` - every block below is capture
 `pytest -q` - exit 0, OK
 
 ```
-.....................                                                    [100%]
-21 passed in 3.67s
+..................................                                       [100%]
+34 passed in 4.16s
 ```
 
 ## Seed the synthetic multi-breed corpus
@@ -30,7 +30,7 @@ seeded bark-gate synthetic corpus in ./data: 6 multi-breed clips
 `python -m barkgate demo data --out out/run` - exit 0, OK
 
 ```
-PASS  01-chihuahua-puppy-play          Chihuahua            play_solicitation      79% [66%-85%]  
+PASS  01-chihuahua-puppy-play          Chihuahua            play_solicitation      72% [58%-85%]  
       EN: Let's play! Come chase me or toss that toy.
 PASS  02-gsd-adult-territorial         German Shepherd      territorial_alert      82% [71%-85%]  
       EN: Someone is approaching our boundary — stay back, I am watching this space.
