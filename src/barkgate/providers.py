@@ -273,18 +273,44 @@ def _extract_openai(
         b64 = base64.b64encode(kf.read_bytes()).decode("ascii")
         content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})
 
-    body = json.dumps(
-        {"model": model, "max_tokens": 512, "messages": [{"role": "user", "content": content}]}
-    ).encode("utf-8")
+    request: dict[str, Any] = {
+        "model": model,
+        # Newer OpenAI models reject "max_tokens" (400) and require
+        # "max_completion_tokens", which older models also accept. Reasoning
+        # models spend part of this on hidden reasoning, so leave headroom.
+        "max_completion_tokens": 16000,
+        # Strict structured output: the reply must match the schema exactly,
+        # so values like occluded_channels=["none"] can't come back.
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "dogfacs_visual_cues", "strict": True, "schema": VISUAL_CUES_SCHEMA},
+        },
+        "messages": [{"role": "user", "content": content}],
+    }
+    if _is_openai_reasoning_model(model):
+        # Keep hidden reasoning short for a quick visual classification.
+        # (Non-reasoning models such as gpt-4o reject this parameter.)
+        request["reasoning_effort"] = "low"
     req = urllib.request.Request(
         "https://api.openai.com/v1/chat/completions",
-        data=body,
+        data=json.dumps(request).encode("utf-8"),
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
         method="POST",
     )
     payload = _post_json(req)
-    text = payload["choices"][0]["message"]["content"]
-    return _parse_json_block(text)
+    choice = payload["choices"][0]
+    message = choice.get("message", {})
+    if message.get("refusal"):
+        raise RuntimeError(f"OpenAI model declined the request: {message['refusal']}")
+    if choice.get("finish_reason") == "length":
+        raise RuntimeError("OpenAI model hit max_completion_tokens before finishing the JSON answer.")
+    return _parse_json_block(message.get("content") or "")
+
+
+def _is_openai_reasoning_model(model: str) -> bool:
+    """gpt-4.x / gpt-4o / gpt-3.5 are non-reasoning; gpt-5+, gpt-6+ and o-series reason."""
+    m = model.lower()
+    return not m.startswith(("gpt-4", "gpt-3", "chatgpt-4"))
 
 
 def extract_visual_cues(

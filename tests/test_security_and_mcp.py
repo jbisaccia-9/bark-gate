@@ -336,3 +336,89 @@ def test_provider_post_does_not_retry_auth_errors(monkeypatch):
     with pytest.raises(urllib.error.HTTPError):
         providers._post_json(req)
     assert calls["n"] == 1
+
+
+def _capture_request(monkeypatch, fn, *args, reply):
+    """Run a provider extractor with _post_json stubbed; return the JSON body it sent."""
+    import json
+
+    from barkgate import providers
+
+    sent = {}
+
+    def fake_post(req, **_kw):
+        sent.update(json.loads(req.data.decode("utf-8")))
+        sent["_headers"] = dict(req.header_items())
+        return reply
+
+    monkeypatch.setattr(providers, "_post_json", fake_post)
+    return fn(*args), sent
+
+
+def _fake_inputs(tmp_path):
+    from barkgate.acoustics import analyze_wav
+    from barkgate.dog_profile import resolve_dog_profile
+    from barkgate.seed import seed_corpus
+
+    seed_corpus(tmp_path / "data")
+    wav = tmp_path / "data" / "clips" / "02-gsd-adult-territorial.wav"
+    prof = resolve_dog_profile("German Shepherd")
+    frame = tmp_path / "frame.jpg"
+    frame.write_bytes(b"\xff\xd8\xff\xd9")  # minimal JPEG markers; never decoded here
+    return [frame], analyze_wav(wav, prof), prof
+
+
+_CUES = '{"ears":"forward_erect","eyes_brow":"hard_stare","mouth_muzzle":"relaxed_open","posture":"stiff_forward","tail":"high_stiff","occluded_channels":[],"frame_sharpness":0.8,"visible_face_ratio":0.7}'
+
+
+def test_anthropic_request_uses_structured_output_and_skips_thinking_blocks(tmp_path, monkeypatch):
+    from barkgate import providers
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-not-a-real-key")
+    frames, ac, prof = _fake_inputs(tmp_path)
+    reply = {"stop_reason": "end_turn", "content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": _CUES}]}
+    out, sent = _capture_request(monkeypatch, providers._extract_anthropic, frames, ac, prof, "claude-sonnet-5-5", reply=reply)
+    assert out["tail"] == "high_stiff"  # parsed from the text block, not the thinking block
+    assert sent["max_tokens"] >= 4096
+    assert sent["output_config"]["format"]["type"] == "json_schema"
+    assert sent["output_config"]["effort"] == "low"
+
+
+def test_anthropic_truncated_reply_is_an_error_not_a_guess(tmp_path, monkeypatch):
+    import pytest
+
+    from barkgate import providers
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-not-a-real-key")
+    frames, ac, prof = _fake_inputs(tmp_path)
+    reply = {"stop_reason": "max_tokens", "content": [{"type": "text", "text": '{"ears": "forw'}]}
+    with pytest.raises(RuntimeError, match="max_tokens"):
+        _capture_request(monkeypatch, providers._extract_anthropic, frames, ac, prof, "claude-sonnet-5-5", reply=reply)
+
+
+def test_openai_request_shape_for_new_and_old_models(tmp_path, monkeypatch):
+    from barkgate import providers
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-not-a-real-key")
+    frames, ac, prof = _fake_inputs(tmp_path)
+    reply = {"choices": [{"finish_reason": "stop", "message": {"content": _CUES}}]}
+
+    _, new = _capture_request(monkeypatch, providers._extract_openai, frames, ac, prof, "gpt-5.4-mini", reply=reply)
+    assert "max_tokens" not in new and new["max_completion_tokens"] >= 4096
+    assert new["response_format"]["json_schema"]["strict"] is True
+    assert new["reasoning_effort"] == "low"
+
+    _, old = _capture_request(monkeypatch, providers._extract_openai, frames, ac, prof, "gpt-4o-mini", reply=reply)
+    assert "reasoning_effort" not in old  # non-reasoning models reject it
+
+
+def test_openai_refusal_is_reported(tmp_path, monkeypatch):
+    import pytest
+
+    from barkgate import providers
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-not-a-real-key")
+    frames, ac, prof = _fake_inputs(tmp_path)
+    reply = {"choices": [{"finish_reason": "stop", "message": {"content": None, "refusal": "can't help"}}]}
+    with pytest.raises(RuntimeError, match="declined"):
+        _capture_request(monkeypatch, providers._extract_openai, frames, ac, prof, "gpt-5.4-mini", reply=reply)
