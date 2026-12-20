@@ -35,6 +35,10 @@
   .dropzone strong { display: block; font-size: 13px; color: var(--text); }
   .dropzone span { display: block; font-size: 11px; color: var(--muted); margin-top: 3px; }
   .dropzone .fname { color: var(--accent); font-weight: 600; margin-top: 6px; word-break: break-all; }
+  .src-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; }
+  .src-tab { padding: 7px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface2); color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; }
+  .src-tab.active { border-color: var(--accent); color: var(--accent); background: #1d293d; }
+  .url-hint { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
   .clip-btn { text-align: left; cursor: pointer; margin-bottom: 8px; padding: 10px 12px; transition: border-color .15s; }
   .clip-btn:hover, .clip-btn.active { border-color: var(--accent); background: #222b3d; }
   .clip-btn .title { font-weight: 600; font-size: 13px; display: block; }
@@ -48,7 +52,7 @@
   .mini-btn:hover, .mini-btn.active { border-color: var(--accent); color: var(--accent); }
   .mini-select { width: auto; padding: 5px 8px; font-size: 12px; border-radius: 7px; }
   .stage-wrap { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 250px; background: #070a10; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
-  .stage-wrap video { width: 100%; height: 100%; object-fit: contain; display: block; background: #05070c; }
+  .stage-wrap video, .stage-wrap iframe { width: 100%; height: 100%; object-fit: contain; display: block; background: #05070c; border: 0; }
   .stage-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .hud-layer { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 12px; transition: opacity .2s; }
   .hud-layer.hidden { opacity: 0; }
@@ -109,14 +113,26 @@
 <main>
   <aside>
     <div class="card">
-      <h2>Upload Dog Video / Audio</h2>
+      <h2>Analyze Dog Video</h2>
+      <div class="src-tabs" role="tablist">
+        <button type="button" id="tabFile" class="src-tab active" role="tab">Upload File</button>
+        <button type="button" id="tabUrl" class="src-tab" role="tab">YouTube / Web URL</button>
+      </div>
       <form id="uploadForm">
-        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Choose or drop dog video or audio file">
-          <strong>Drop dog video here or click to browse</strong>
-          <span>.mp4, .mov, .webm, .mkv, or .wav · plays live during analysis</span>
-          <div id="chosenFile" class="fname"></div>
+        <div id="filePanel">
+          <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Choose or drop dog video or audio file">
+            <strong>Drop dog video here or click to browse</strong>
+            <span>.mp4, .mov, .webm, .mkv, or .wav · plays live during analysis</span>
+            <div id="chosenFile" class="fname"></div>
+          </div>
+          <input type="file" id="mediaFile" accept=".mp4,.mov,.webm,.mkv,.wav,video/*,audio/*" style="display:none;">
         </div>
-        <input type="file" id="mediaFile" accept=".mp4,.mov,.webm,.mkv,.wav,video/*,audio/*" style="display:none;">
+
+        <div id="urlPanel" style="display:none;">
+          <label style="margin-top:0;">YouTube or Direct Web Video URL</label>
+          <input type="url" id="mediaUrl" placeholder="https://www.youtube.com/watch?v=... or https://.../dog.mp4">
+          <div id="urlCapHint" class="url-hint">Supports YouTube (watch / shorts / youtu.be) via <code>yt-dlp</code> and direct .mp4/.mov/.webm/.wav URLs. Local/private IPs are blocked (SSRF guard).</div>
+        </div>
 
         <label>Breed (any breed or "mixed")</label>
         <input type="text" id="breed" list="breedList" value="Mixed" placeholder="e.g. Chihuahua, French Bulldog, Mixed">
@@ -163,7 +179,7 @@
       <div class="stage-toolbar">
         <div>
           <strong style="font-size:14px;" id="stageTitle">Playback &amp; Live Analysis Stage</strong>
-          <div class="subtitle" id="stageSub">Select a clip or drop a dog video to preview and inspect real-time cues</div>
+          <div class="subtitle" id="stageSub">Select a clip, drop a video, or paste a YouTube/web URL to inspect live cues</div>
         </div>
         <div class="stage-controls">
           <button type="button" id="playPauseBtn" class="mini-btn">Play</button>
@@ -183,6 +199,7 @@
 
       <div class="stage-wrap" id="stageWrap">
         <video id="stageVideo" playsinline preload="metadata"></video>
+        <iframe id="stageYoutube" allow="autoplay; encrypted-media" allowfullscreen style="display:none;"></iframe>
         <audio id="stageAudio" preload="metadata" style="display:none;"></audio>
         <canvas id="hudCanvas"></canvas>
 
@@ -229,6 +246,8 @@ let activePacket = null;
 let activeVerdict = null;
 let isAnalyzing = false;
 let isVideoMode = false;
+let isYoutubePreview = false;
+let sourceMode = "file";
 let objectUrl = null;
 let subLang = "en";
 let showOverlay = true;
@@ -240,9 +259,40 @@ let audioConnected = new WeakSet();
 let freqData = null;
 
 const videoEl = document.getElementById("stageVideo");
+const ytEl = document.getElementById("stageYoutube");
 const audioEl = document.getElementById("stageAudio");
 const canvas = document.getElementById("hudCanvas");
 const ctx = canvas.getContext("2d");
+
+function parseYoutubeId(url) {
+  try {
+    const u = new URL((url || "").trim());
+    const h = u.hostname.toLowerCase().replace(/^www\./, "");
+    if (h === "youtu.be") {
+      const id = u.pathname.replace(/^\/+/, "").split("/")[0];
+      return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+    }
+    if (["youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com"].includes(h)) {
+      if (u.pathname === "/watch") {
+        const id = u.searchParams.get("v") || "";
+        return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+      }
+      for (const pfx of ["/shorts/", "/embed/", "/live/"]) {
+        if (u.pathname.startsWith(pfx)) {
+          const id = u.pathname.slice(pfx.length).split("/")[0];
+          return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+        }
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+function hideYoutubePreview() {
+  isYoutubePreview = false;
+  ytEl.style.display = "none";
+  ytEl.src = "about:blank";
+}
 
 const ANALYSIS_STEPS = [
   { pct: 18, label: "1/5 Stripping EXIF/GPS & extracting 16 kHz mono audio…" },
@@ -367,7 +417,7 @@ function drawOverlayFrame(ts) {
   const burstActive = !isAnalyzing && getActiveBurstIndex(m.currentTime || 0) >= 0;
 
   // For audio-only / seeded WAV clips, draw a crisp studio DSP backdrop.
-  if (!isVideoMode) {
+  if (!isVideoMode && !isYoutubePreview) {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, "#0b111d");
     grad.addColorStop(1, "#06080f");
@@ -547,6 +597,7 @@ function setAnalyzingState(active) {
 }
 
 function loadLocalFilePreview(file) {
+  hideYoutubePreview();
   if (objectUrl) URL.revokeObjectURL(objectUrl);
   objectUrl = URL.createObjectURL(file);
   const ext = file.name.toLowerCase();
@@ -573,7 +624,56 @@ function loadLocalFilePreview(file) {
   syncPlayButtons();
 }
 
+function loadUrlLivePreview(url) {
+  videoEl.pause(); audioEl.pause();
+  const ytId = parseYoutubeId(url);
+  if (ytId) {
+    isVideoMode = false;
+    isYoutubePreview = true;
+    videoEl.style.display = "none";
+    ytEl.style.display = "block";
+    ytEl.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytId)}?autoplay=1&mute=1&loop=1&playlist=${encodeURIComponent(ytId)}&rel=0`;
+    document.getElementById("stageTitle").textContent = `YouTube Video (${ytId})`;
+    document.getElementById("stageSub").textContent = "Playing YouTube preview under live scanning HUD while fetching & running DSP + DogFACS…";
+    return;
+  }
+  hideYoutubePreview();
+  const lower = (url || "").toLowerCase();
+  if (/\.(mp4|mov|webm|mkv)(\?|$)/.test(lower)) {
+    isVideoMode = true;
+    videoEl.style.display = "block";
+    videoEl.src = url;
+    videoEl.load();
+    document.getElementById("stageTitle").textContent = "Web Video URL";
+    document.getElementById("stageSub").textContent = "Streaming remote video preview under live scanning HUD…";
+  } else {
+    isVideoMode = false;
+    videoEl.style.display = "none";
+    document.getElementById("stageTitle").textContent = "Web Media URL";
+    document.getElementById("stageSub").textContent = "Fetching remote media behind SSRF guard & running DSP + DogFACS…";
+  }
+}
+
+function loadServerPlayback(playbackUrl, playbackIsVideo, title) {
+  hideYoutubePreview();
+  videoEl.pause(); audioEl.pause();
+  isVideoMode = Boolean(playbackIsVideo);
+  if (isVideoMode) {
+    videoEl.style.display = "block";
+    videoEl.src = playbackUrl;
+    videoEl.load();
+  } else {
+    videoEl.style.display = "none";
+    audioEl.src = playbackUrl;
+    audioEl.load();
+  }
+  document.getElementById("stageTitle").textContent = title;
+  document.getElementById("stageSub").textContent = "Downloaded locally & gated — click Play or jump to any blue vocalization burst below";
+  syncPlayButtons();
+}
+
 function loadSeededClip(item) {
+  hideYoutubePreview();
   videoEl.pause(); audioEl.pause();
   videoEl.style.display = "none";
   isVideoMode = false;
@@ -679,6 +779,22 @@ function renderResult(packet, verdict) {
   });
 }
 
+// Source mode tabs (Upload File vs YouTube / Web URL)
+const tabFile = document.getElementById("tabFile");
+const tabUrl = document.getElementById("tabUrl");
+const filePanel = document.getElementById("filePanel");
+const urlPanel = document.getElementById("urlPanel");
+tabFile.addEventListener("click", () => {
+  sourceMode = "file";
+  tabFile.classList.add("active"); tabUrl.classList.remove("active");
+  filePanel.style.display = "block"; urlPanel.style.display = "none";
+});
+tabUrl.addEventListener("click", () => {
+  sourceMode = "url";
+  tabUrl.classList.add("active"); tabFile.classList.remove("active");
+  urlPanel.style.display = "block"; filePanel.style.display = "none";
+});
+
 // Drag-and-drop wiring
 const dropzone = document.getElementById("dropzone");
 const fileInput = document.getElementById("mediaFile");
@@ -745,6 +861,50 @@ document.getElementById("uploadForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const errEl = document.getElementById("uploadErr");
   errEl.textContent = "";
+
+  const commonProfile = {
+    breed: document.getElementById("breed").value,
+    size_class: document.getElementById("sizeClass").value,
+    age_stage: document.getElementById("ageStage").value,
+    sex: document.getElementById("sex").value,
+    neuter_status: document.getElementById("neuter").value,
+  };
+
+  if (sourceMode === "url") {
+    const url = (document.getElementById("mediaUrl").value || "").trim();
+    if (!url) {
+      errEl.textContent = "Paste a YouTube or direct video URL (https://...) first.";
+      return;
+    }
+    loadUrlLivePreview(url);
+    setAnalyzingState(true);
+    try {
+      const res = await fetch("/api/analyze-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, ...commonProfile }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAnalyzingState(false);
+        errEl.textContent = data.error || "URL analysis failed";
+        return;
+      }
+      if (data.playback_url) {
+        loadServerPlayback(
+          data.playback_url,
+          data.playback_is_video,
+          `${data.packet.dog_profile.breed} — ${data.packet.primary_intent.replaceAll("_", " ")}`
+        );
+      }
+      renderResult(data.packet, data.verdict);
+    } catch (err) {
+      setAnalyzingState(false);
+      errEl.textContent = String(err);
+    }
+    return;
+  }
+
   const file = fileInput.files[0];
   if (!file) {
     errEl.textContent = "Drop or choose a dog video (.mp4/.mov/.webm) or .wav clip first.";
@@ -764,15 +924,7 @@ document.getElementById("uploadForm").addEventListener("submit", async (e) => {
     for (let i = 0; i < bytes.length; i += chunk) {
       bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
     }
-    const payload = {
-      filename: file.name,
-      media_base64: btoa(bin),
-      breed: document.getElementById("breed").value,
-      size_class: document.getElementById("sizeClass").value,
-      age_stage: document.getElementById("ageStage").value,
-      sex: document.getElementById("sex").value,
-      neuter_status: document.getElementById("neuter").value,
-    };
+    const payload = { filename: file.name, media_base64: btoa(bin), ...commonProfile };
     const res = await fetch("/api/analyze", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -802,7 +954,13 @@ async function init() {
     fetch("/api/demo").then(r => r.json()),
   ]);
   maxUploadMb = cfgRes.max_upload_mb || 50;
-  document.getElementById("cfgBadge").textContent = `provider: ${cfgRes.provider} · translator: ${cfgRes.translator}`;
+  const caps = cfgRes.capabilities || {};
+  document.getElementById("cfgBadge").textContent =
+    `provider: ${cfgRes.provider} · translator: ${cfgRes.translator} · ffmpeg: ${caps.ffmpeg ? "ok" : "off"} · yt-dlp: ${caps.ytdlp ? "ok" : "off"}`;
+  if (caps.ytdlp) {
+    document.getElementById("urlCapHint").textContent =
+      "yt-dlp detected — YouTube (watch, shorts, youtu.be) and web video URLs are ready. Local/private IPs are refused (SSRF guard).";
+  }
   document.getElementById("breedList").innerHTML = brRes.breeds.map(b => `<option value="${esc(b)}">`).join("");
   demoItems = demoRes.items || [];
   const listEl = document.getElementById("demoList");

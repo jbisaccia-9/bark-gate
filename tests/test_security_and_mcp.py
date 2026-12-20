@@ -144,12 +144,70 @@ def test_web_ui_ships_playback_and_hud_overlay():
     html = (repo_root / "src" / "barkgate" / "static" / "index.html").read_text(encoding="utf-8")
     for token in (
         'id="stageVideo"',
+        'id="stageYoutube"',
         'id="hudCanvas"',
         'id="hudProgress"',
         'id="timelineBar"',
         'id="dropzone"',
+        'id="mediaUrl"',
+        'id="tabUrl"',
         'id="subLangSelect"',
+        "/api/analyze-url",
         "createMediaElementSource",
     ):
         assert token in html, f"missing expected playback/overlay element {token!r} in static/index.html"
+
+
+def test_url_validator_blocks_ssrf_and_bad_schemes():
+    from barkgate.config import URLSecurityError, validate_media_url
+
+    # Valid public URLs pass
+    url, host = validate_media_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ", resolve_dns=False)
+    assert host == "www.youtube.com"
+    assert url.startswith("https://")
+
+    # Host allowlist enforces permitted domains
+    _, h2 = validate_media_url(
+        "https://youtu.be/dQw4w9WgXcQ", allowed_hosts=("youtube.com", "youtu.be"), resolve_dns=False
+    )
+    assert h2 == "youtu.be"
+    with pytest.raises(URLSecurityError):
+        validate_media_url(
+            "https://example.com/dog.mp4", allowed_hosts=("youtube.com", "youtu.be"), resolve_dns=False
+        )
+
+    # All SSRF, local, cloud-metadata, credentialed, and non-HTTP(S) URLs must be refused
+    for bad in (
+        "file:///etc/passwd",
+        "ftp://example.com/dog.mp4",
+        "javascript:alert(1)",
+        "http://127.0.0.1:8710/api/config",
+        "http://localhost/dog.mp4",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://metadata.google.internal/computeMetadata/v1/",
+        "http://10.0.0.5/internal.mp4",
+        "http://192.168.1.10/cam.mp4",
+        "http://[::1]/dog.mp4",
+        "https://user:pass@youtube.com/watch?v=dQw4w9WgXcQ",
+        "https://dog.local/clip.mp4",
+        "",
+    ):
+        with pytest.raises(URLSecurityError):
+            validate_media_url(bad, resolve_dns=False)
+
+
+def test_youtube_id_extraction_and_mcp_url_ssrf_refusal(tmp_path: Path):
+    from barkgate.config import URLSecurityError
+    from barkgate.media import extract_youtube_id
+
+    assert extract_youtube_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ") == "dQw4w9WgXcQ"
+    assert extract_youtube_id("https://youtu.be/dQw4w9WgXcQ?t=12") == "dQw4w9WgXcQ"
+    assert extract_youtube_id("https://youtube.com/shorts/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
+    assert extract_youtube_id("https://example.com/dog.mp4") is None
+
+    cfg = load_config(env={"BARKGATE_ALLOWED_MEDIA_ROOTS": str(tmp_path)}, base_dir=tmp_path)
+    kit = MCPToolkit(config=cfg)
+    with pytest.raises(URLSecurityError):
+        kit.analyze_dog_video_url("http://169.254.169.254/latest/meta-data/")
+
 

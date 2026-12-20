@@ -119,6 +119,46 @@ def analyze_clip(
         )
 
 
+def analyze_url(
+    *,
+    url: str,
+    dest_dir: Path,
+    breed: str | None = None,
+    size_class: str | None = None,
+    age_stage: str | None = None,
+    sex: str | None = None,
+    neuter_status: str | None = None,
+    weight_kg: float | None = None,
+    confirmed_profile: bool | None = None,
+    config: AppConfig | None = None,
+) -> tuple[TranslationPacket, Path]:
+    """Download a YouTube or web video URL safely into dest_dir and run the full pipeline."""
+    from .media import download_media_from_url
+
+    cfg = config or load_config()
+    saved_path, url_meta = download_media_from_url(
+        url,
+        dest_dir=dest_dir,
+        max_mb=cfg.max_upload_mb,
+        allowed_hosts=cfg.allowed_url_hosts,
+    )
+    rel = f"{dest_dir.name}/{saved_path.name}"
+    packet = analyze_clip(
+        media_path=saved_path,
+        safe_relpath=rel,
+        breed=breed,
+        size_class=size_class,
+        age_stage=age_stage,
+        sex=sex,
+        neuter_status=neuter_status,
+        weight_kg=weight_kg,
+        confirmed_profile=confirmed_profile,
+        config=cfg,
+    )
+    packet.provider_meta.update(url_meta)
+    return packet, saved_path
+
+
 def write_packet(packet: TranslationPacket, out_path: Path) -> Path:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(packet.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

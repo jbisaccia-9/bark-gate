@@ -7,13 +7,14 @@ import json
 import sys
 from pathlib import Path
 
-from .config import PathBoundaryError, load_config, resolve_authorized_media_path
+from .config import PathBoundaryError, URLSecurityError, load_config, resolve_authorized_media_path
 from .counterexamples import build_counterexamples
 from .demo import run_demo
 from .dog_profile import list_known_breeds, resolve_dog_profile
 from .gate import check_directory, check_packet_file, evaluate_packet
 from .mcp_server import run_stdio_mcp_server
-from .pipeline import analyze_clip, write_packet
+from .media import is_remote_url
+from .pipeline import analyze_clip, analyze_url, write_packet
 from .seed import seed_corpus
 
 
@@ -92,23 +93,44 @@ def _cmd_check_dir(args: argparse.Namespace) -> int:
 
 def _cmd_analyze(args: argparse.Namespace) -> int:
     cfg = load_config()
-    try:
-        resolved, rel = resolve_authorized_media_path(args.media, cfg.allowed_media_roots)
-    except PathBoundaryError as exc:
-        print(f"REFUSED [B7]: {exc}", file=sys.stderr)
-        return 1
+    if is_remote_url(args.media):
+        uploads_dir = (Path.cwd() / "uploads").resolve()
+        try:
+            packet, _ = analyze_url(
+                url=args.media,
+                dest_dir=uploads_dir,
+                breed=args.breed,
+                size_class=args.size,
+                age_stage=args.age,
+                sex=args.sex,
+                neuter_status=args.neuter,
+                weight_kg=args.weight_kg,
+                config=cfg,
+            )
+        except URLSecurityError as exc:
+            print(f"REFUSED [B7]: {exc}", file=sys.stderr)
+            return 1
+        except Exception as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+    else:
+        try:
+            resolved, rel = resolve_authorized_media_path(args.media, cfg.allowed_media_roots)
+        except PathBoundaryError as exc:
+            print(f"REFUSED [B7]: {exc}", file=sys.stderr)
+            return 1
 
-    packet = analyze_clip(
-        media_path=resolved,
-        safe_relpath=rel,
-        breed=args.breed,
-        size_class=args.size,
-        age_stage=args.age,
-        sex=args.sex,
-        neuter_status=args.neuter,
-        weight_kg=args.weight_kg,
-        config=cfg,
-    )
+        packet = analyze_clip(
+            media_path=resolved,
+            safe_relpath=rel,
+            breed=args.breed,
+            size_class=args.size,
+            age_stage=args.age,
+            sex=args.sex,
+            neuter_status=args.neuter,
+            weight_kg=args.weight_kg,
+            config=cfg,
+        )
     verdict = evaluate_packet(packet)
     if args.out:
         write_packet(packet, Path(args.out))

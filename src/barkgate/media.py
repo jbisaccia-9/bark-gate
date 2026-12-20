@@ -11,18 +11,34 @@ import hashlib
 import json
 import math
 import random
+import re
 import shutil
 import struct
 import subprocess
 import tempfile
+import urllib.request
+import uuid
 import wave
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
+from .config import URLSecurityError, validate_media_url
 from .models import MediaManifest
 
 SUPPORTED_VIDEO_EXTS = frozenset({".mp4", ".mov", ".webm", ".mkv", ".avi"})
 SUPPORTED_AUDIO_EXTS = frozenset({".wav"})
+DIRECT_MEDIA_EXTS = SUPPORTED_VIDEO_EXTS | SUPPORTED_AUDIO_EXTS
+
+CONTENT_TYPE_EXT = {
+    "video/mp4": ".mp4",
+    "video/quicktime": ".mov",
+    "video/webm": ".webm",
+    "video/x-matroska": ".mkv",
+    "audio/wav": ".wav",
+    "audio/x-wav": ".wav",
+    "audio/wave": ".wav",
+}
 
 
 def sha256_file(path: Path) -> str:
@@ -35,6 +51,131 @@ def sha256_file(path: Path) -> str:
 
 def ffmpeg_available() -> bool:
     return shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
+
+
+def ytdlp_available() -> bool:
+    return shutil.which("yt-dlp") is not None
+
+
+def is_remote_url(value: str) -> bool:
+    low = (value or "").strip().lower()
+    return low.startswith("http://") or low.startswith("https://")
+
+
+def extract_youtube_id(url: str) -> str | None:
+    """Extract an 11-character YouTube video ID from watch, shorts, embed, or youtu.be URLs."""
+    parsed = urlparse((url or "").strip())
+    raw_host = (parsed.hostname or "").lower()
+    host = raw_host[4:] if raw_host.startswith("www.") else raw_host
+    if host == "youtu.be":
+        vid = parsed.path.strip("/").split("/")[0]
+        return vid if re.match(r"^[A-Za-z0-9_-]{11}$", vid) else None
+    if host in ("youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com"):
+        if parsed.path == "/watch":
+            vid = (parse_qs(parsed.query).get("v") or [""])[0]
+            return vid if re.match(r"^[A-Za-z0-9_-]{11}$", vid) else None
+        for prefix in ("/shorts/", "/embed/", "/live/"):
+            if parsed.path.startswith(prefix):
+                vid = parsed.path[len(prefix) :].split("/")[0]
+                return vid if re.match(r"^[A-Za-z0-9_-]{11}$", vid) else None
+    return None
+
+
+def download_media_from_url(
+    raw_url: str,
+    dest_dir: Path,
+    *,
+    max_mb: int = 50,
+    allowed_hosts: tuple[str, ...] = (),
+    resolve_dns: bool = True,
+) -> tuple[Path, dict[str, Any]]:
+    """Safely download a YouTube or direct web video/audio URL into dest_dir.
+
+    Enforces SSRF validation before download and after redirects, caps total
+    bytes at max_mb, and uses yt-dlp for YouTube/web video pages or stdlib
+    streaming HTTP for direct .mp4/.mov/.webm/.wav URLs.
+    """
+    url, host = validate_media_url(raw_url, allowed_hosts=allowed_hosts, resolve_dns=resolve_dns)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    max_bytes = max_mb * 1024 * 1024
+    token = uuid.uuid4().hex[:10]
+
+    parsed = urlparse(url)
+    path_ext = Path(parsed.path).suffix.lower()
+    yt_id = extract_youtube_id(url)
+
+    # Direct media URL path (fast stdlib streaming download with strict byte ceiling)
+    if path_ext in DIRECT_MEDIA_EXTS and not yt_id:
+        req = urllib.request.Request(url, headers={"User-Agent": "bark-gate/0.1"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            final_url = resp.geturl()
+            validate_media_url(final_url, allowed_hosts=allowed_hosts, resolve_dns=resolve_dns)
+            ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            ext = path_ext if path_ext in DIRECT_MEDIA_EXTS else CONTENT_TYPE_EXT.get(ctype, ".mp4")
+            out_path = dest_dir / f"url_{token}{ext}"
+            total = 0
+            with out_path.open("wb") as fh:
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        fh.close()
+                        out_path.unlink(missing_ok=True)
+                        raise ValueError(f"Remote media exceeds {max_mb} MB limit.")
+                    fh.write(chunk)
+        return out_path, {
+            "source_type": "direct_url",
+            "source_host": host,
+            "downloader": "urllib",
+            "bytes": total,
+        }
+
+    # YouTube or general web video page: delegate to yt-dlp when installed
+    if not ytdlp_available():
+        raise RuntimeError(
+            "yt-dlp is required to download YouTube and web-page videos. "
+            "Install with `pip install yt-dlp` (or `pip install -e '.[url]'` / `brew install yt-dlp`), "
+            "or paste a direct .mp4/.mov/.webm/.wav URL."
+        )
+
+    out_tmpl = str(dest_dir / f"url_{token}.%(ext)s")
+    fmt = f"best[ext=mp4][filesize<={max_mb}M]/best[filesize<={max_mb}M]/best[ext=mp4]/best"
+    cmd = [
+        "yt-dlp",
+        "--no-playlist",
+        "--no-exec",
+        "--max-filesize",
+        f"{max_mb}M",
+        "-f",
+        fmt,
+        "--merge-output-format",
+        "mp4",
+        "-o",
+        out_tmpl,
+        url,
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    if proc.returncode != 0:
+        err_msg = (proc.stderr or proc.stdout or "yt-dlp failed").strip().splitlines()[-1]
+        raise RuntimeError(f"Failed to fetch video from {host}: {err_msg}")
+
+    matches = sorted(dest_dir.glob(f"url_{token}.*"))
+    media_files = [m for m in matches if m.suffix.lower() in DIRECT_MEDIA_EXTS]
+    if not media_files:
+        raise RuntimeError(f"Downloaded clip from {host} did not produce a supported video/audio file.")
+    saved = media_files[0]
+    if saved.stat().st_size > max_bytes:
+        saved.unlink(missing_ok=True)
+        raise ValueError(f"Downloaded video exceeds {max_mb} MB limit.")
+    return saved, {
+        "source_type": "youtube" if yt_id else "web_url",
+        "source_host": host,
+        "youtube_id": yt_id,
+        "downloader": "yt-dlp",
+        "bytes": saved.stat().st_size,
+    }
 
 
 def extract_media_and_audio(

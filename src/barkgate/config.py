@@ -46,6 +46,90 @@ class ConfigSecurityError(RuntimeError):
     """Raised when runtime configuration violates security invariants."""
 
 
+class URLSecurityError(PermissionError):
+    """Raised when a remote video URL fails scheme, SSRF, or host allowlist checks."""
+
+
+def _is_blocked_ip(ip_str: str) -> bool:
+    import ipaddress
+
+    try:
+        ip = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return True
+    return bool(
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
+def validate_media_url(
+    raw_url: str,
+    allowed_hosts: Iterable[str] | None = None,
+    *,
+    resolve_dns: bool = True,
+) -> tuple[str, str]:
+    """Validate a YouTube or web video URL against scheme and SSRF rules.
+
+    Returns (cleaned_url, normalized_hostname).
+    Refuses non-http(s) schemes, embedded credentials, localhost/local domains,
+    private/loopback/cloud-metadata IP ranges, and hosts outside allowed_hosts (if set).
+    """
+    import socket
+    from urllib.parse import urlparse
+
+    url = (raw_url or "").strip()
+    if not url or len(url) > 2048 or any(ch in url for ch in ("\r", "\n", "\x00")):
+        raise URLSecurityError("Empty, oversized, or control-character URL refused.")
+
+    parsed = urlparse(url)
+    if parsed.scheme.lower() not in ("http", "https"):
+        raise URLSecurityError(f"Unsupported URL scheme {parsed.scheme!r}; only http/https allowed.")
+    if parsed.username or parsed.password:
+        raise URLSecurityError("URLs containing embedded credentials are refused.")
+
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        raise URLSecurityError("URL is missing a hostname.")
+
+    if host in ("localhost", "ip6-localhost", "metadata.google.internal") or host.endswith(
+        (".local", ".internal", ".localhost")
+    ):
+        raise URLSecurityError(f"Local or internal hostname refused: {host!r}")
+
+    # Direct IP literal check
+    try:
+        if _is_blocked_ip(host):
+            # Only raise if host actually parsed as an IP address
+            import ipaddress
+
+            ipaddress.ip_address(host)
+            raise URLSecurityError(f"Private, loopback, or reserved IP refused: {host!r}")
+    except ValueError:
+        pass
+
+    if allowed_hosts:
+        allowed_norm = {h.strip().lower().lstrip(".") for h in allowed_hosts if h.strip()}
+        if allowed_norm and not any(host == a or host.endswith("." + a) for a in allowed_norm):
+            raise URLSecurityError(f"Host {host!r} is not in BARKGATE_ALLOWED_URL_HOSTS.")
+
+    if resolve_dns:
+        try:
+            infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+        except OSError:
+            infos = []
+        for info in infos:
+            ip_addr = info[4][0]
+            if _is_blocked_ip(ip_addr):
+                raise URLSecurityError(f"Hostname {host!r} resolved to blocked private/local IP {ip_addr}.")
+
+    return url, host
+
+
 @dataclass(frozen=True)
 class AppConfig:
     provider: str
@@ -55,6 +139,7 @@ class AppConfig:
     openai_model: str
     deepl_api_url: str
     allowed_media_roots: tuple[Path, ...]
+    allowed_url_hosts: tuple[str, ...]
     host: str
     port: int
     max_upload_mb: int
@@ -74,6 +159,7 @@ class AppConfig:
             "anthropic_model": self.anthropic_model,
             "openai_model": self.openai_model,
             "allowed_root_count": len(self.allowed_media_roots),
+            "allowed_url_hosts": list(self.allowed_url_hosts),
             "host": self.host,
             "port": self.port,
             "max_upload_mb": self.max_upload_mb,
@@ -148,6 +234,8 @@ def load_config(env: dict[str, str] | None = None, base_dir: Path | None = None)
     provider = e.get("BARKGATE_PROVIDER", "scripted").strip().lower() or "scripted"
     translator = e.get("BARKGATE_TRANSLATOR", "offline").strip().lower() or "offline"
     roots = parse_allowed_roots(e.get("BARKGATE_ALLOWED_MEDIA_ROOTS"), base_dir=base_dir)
+    raw_url_hosts = e.get("BARKGATE_ALLOWED_URL_HOSTS", "").strip()
+    url_hosts = tuple(h.strip().lower() for h in raw_url_hosts.split(",") if h.strip())
     return AppConfig(
         provider=provider,
         translator=translator,
@@ -156,6 +244,7 @@ def load_config(env: dict[str, str] | None = None, base_dir: Path | None = None)
         openai_model=e.get("BARKGATE_OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini",
         deepl_api_url=e.get("DEEPL_API_URL", "https://api-free.deepl.com/v2/translate").strip(),
         allowed_media_roots=roots,
+        allowed_url_hosts=url_hosts,
         host=e.get("BARKGATE_HOST", "127.0.0.1").strip() or "127.0.0.1",
         port=int(e.get("BARKGATE_PORT", "8710").strip() or "8710"),
         max_upload_mb=int(e.get("BARKGATE_MAX_UPLOAD_MB", "50").strip() or "50"),

@@ -47,14 +47,20 @@ CI.
 
 ```bash
 cp .env.example .env                                   # fill in only the optional APIs you want; loaded automatically (.env is gitignored)
-python -m barkgate serve data                          # localhost-only web UI at http://127.0.0.1:8710 (video playback + live HUD overlay)
+python -m barkgate serve data                          # localhost-only web UI at http://127.0.0.1:8710 (file upload + YouTube/web URL + live HUD)
 python -m barkgate analyze uploads/my_dog.mp4 \
   --breed "French Bulldog" --age adult --sex female --neuter altered
+python -m barkgate analyze "https://www.youtube.com/watch?v=VIDEO_ID" \
+  --breed "Golden Retriever" --age senior --sex male
 ```
 
 For real video containers (`.mp4`, `.mov`, `.webm`), install `ffmpeg` so
 `media.py` can strip EXIF/GPS metadata (`-map_metadata -1`), extract mono
-16 kHz WAV audio, and sample keyframes.
+16 kHz WAV audio, and sample keyframes. For **YouTube / web-page video URLs**,
+install `yt-dlp` (`pip install -e ".[url]"` or `brew install yt-dlp`); direct
+`.mp4`/`.mov`/`.webm`/`.wav` URLs download natively with stdlib HTTP behind
+strict SSRF checks (blocking `file://`, private/loopback/cloud-metadata IPs,
+embedded credentials, and optional `BARKGATE_ALLOWED_URL_HOSTS`).
 
 ### Optional external APIs (configured by environment variable name only)
 

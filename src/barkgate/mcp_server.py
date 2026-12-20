@@ -11,7 +11,13 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .config import AppConfig, PathBoundaryError, load_config, resolve_authorized_media_path
+from .config import (
+    AppConfig,
+    PathBoundaryError,
+    URLSecurityError,
+    load_config,
+    resolve_authorized_media_path,
+)
 from .dog_profile import resolve_dog_profile
 from .integrations import lookup_breed_thedogapi
 from .models import TranslationPacket
@@ -60,6 +66,42 @@ class MCPToolkit:
         packet = analyze_clip(
             media_path=resolved,
             safe_relpath=rel,
+            breed=breed,
+            age_stage=age_stage,
+            sex=sex,
+            neuter_status=neuter_status,
+            size_class=size_class,
+            config=self.config,
+        )
+        verdict = evaluate_packet(packet)
+        if not verdict.passed:
+            return {
+                "delivered": False,
+                "reason": "Blocked by bark-gate rules: " + ", ".join(verdict.failed_rules),
+                "verdict": verdict.to_dict(),
+            }
+        return {
+            "delivered": True,
+            "packet": packet.to_dict(),
+            "verdict": verdict.to_dict(),
+        }
+
+    def analyze_dog_video_url(
+        self,
+        url: str,
+        breed: str = "mixed",
+        age_stage: str = "adult",
+        sex: str = "unknown",
+        neuter_status: str = "unknown",
+        size_class: str | None = None,
+    ) -> dict[str, Any]:
+        from .gate import evaluate_packet
+        from .pipeline import analyze_url
+
+        dest_dir = self.config.allowed_media_roots[-1]
+        packet, _ = analyze_url(
+            url=url,
+            dest_dir=dest_dir,
             breed=breed,
             age_stage=age_stage,
             sex=sex,
@@ -164,6 +206,28 @@ def run_stdio_mcp_server(base_dir: Path | None = None) -> None:
                 size_class=size_class or None,
             )
         except PathBoundaryError as exc:
+            return {"delivered": False, "error": str(exc), "rule": "B7"}
+
+    @mcp.tool()
+    def analyze_dog_video_url(
+        url: str,
+        breed: str = "mixed",
+        age_stage: str = "adult",
+        sex: str = "unknown",
+        neuter_status: str = "unknown",
+        size_class: str = "",
+    ) -> dict[str, Any]:
+        """Download and analyze a YouTube or public web dog video URL behind SSRF checks and the B1-B7 gate."""
+        try:
+            return toolkit.analyze_dog_video_url(
+                url=url,
+                breed=breed,
+                age_stage=age_stage,
+                sex=sex,
+                neuter_status=neuter_status,
+                size_class=size_class or None,
+            )
+        except URLSecurityError as exc:
             return {"delivered": False, "error": str(exc), "rule": "B7"}
 
     @mcp.tool()

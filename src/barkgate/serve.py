@@ -14,15 +14,29 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from .config import AppConfig, load_config, redact_secrets, resolve_authorized_media_path
+from .config import (
+    AppConfig,
+    URLSecurityError,
+    load_config,
+    redact_secrets,
+    resolve_authorized_media_path,
+)
 from .demo import run_demo
 from .dog_profile import list_known_breeds
 from .gate import evaluate_packet
-from .pipeline import analyze_clip
+from .media import ffmpeg_available, ytdlp_available
+from .pipeline import analyze_clip, analyze_url
 from .seed import seed_corpus
 
 STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
 ALLOWED_UPLOAD_EXTS = frozenset({".mp4", ".mov", ".webm", ".mkv", ".wav"})
+MIME_BY_EXT = {
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+    ".mkv": "video/x-matroska",
+    ".wav": "audio/wav",
+}
 
 
 def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig):
@@ -40,6 +54,52 @@ def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig):
             self.end_headers()
             self.wfile.write(raw)
 
+        def _serve_jailed_media(self, target_path: Path, jail_dir: Path) -> None:
+            resolved = target_path.resolve()
+            try:
+                resolved.relative_to(jail_dir.resolve())
+            except ValueError:
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Path outside authorized directory."})
+                return
+            if not resolved.exists() or not resolved.is_file():
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "Clip not found"})
+                return
+            mime = MIME_BY_EXT.get(resolved.suffix.lower())
+            if not mime:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Unsupported media type."})
+                return
+            raw_bytes = resolved.read_bytes()
+            total = len(raw_bytes)
+            range_hdr = self.headers.get("Range")
+            if range_hdr and range_hdr.startswith("bytes="):
+                spec = range_hdr[len("bytes=") :].split(",")[0].strip()
+                start_s, _, end_s = spec.partition("-")
+                start = int(start_s) if start_s else 0
+                end = int(end_s) if end_s else total - 1
+                end = min(end, total - 1)
+                if start < 0 or start > end:
+                    self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                    self.end_headers()
+                    return
+                chunk = raw_bytes[start : end + 1]
+                self.send_response(HTTPStatus.PARTIAL_CONTENT)
+                self.send_header("Content-Type", mime)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+                self.send_header("Content-Length", str(len(chunk)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(chunk)
+                return
+
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", mime)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(total))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw_bytes)
+
         def do_GET(self) -> None:  # noqa: N802
             if self.path in ("/", "/index.html"):
                 html = STATIC_INDEX.read_bytes()
@@ -51,7 +111,12 @@ def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig):
                 return
 
             if self.path == "/api/config":
-                self._send_json(HTTPStatus.OK, cfg.safe_summary())
+                summary = cfg.safe_summary()
+                summary["capabilities"] = {
+                    "ffmpeg": ffmpeg_available(),
+                    "ytdlp": ytdlp_available(),
+                }
+                self._send_json(HTTPStatus.OK, summary)
                 return
 
             if self.path == "/api/breeds":
@@ -78,31 +143,18 @@ def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig):
 
             if self.path.startswith("/api/media/"):
                 raw_name = Path(self.path[len("/api/media/") :]).name
-                if not raw_name.endswith(".wav"):
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Only .wav seeded clips are served here."})
-                    return
-                clip_path = (data_dir / "clips" / raw_name).resolve()
-                try:
-                    clip_path.relative_to((data_dir / "clips").resolve())
-                except ValueError:
-                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "Path outside seeded clips directory."})
-                    return
-                if not clip_path.exists():
-                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "Clip not found"})
-                    return
-                raw_bytes = clip_path.read_bytes()
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", "audio/wav")
-                self.send_header("Content-Length", str(len(raw_bytes)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(raw_bytes)
+                self._serve_jailed_media(data_dir / "clips" / raw_name, data_dir / "clips")
+                return
+
+            if self.path.startswith("/api/uploads/"):
+                raw_name = Path(self.path[len("/api/uploads/") :]).name
+                self._serve_jailed_media(uploads_dir / raw_name, uploads_dir)
                 return
 
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
         def do_POST(self) -> None:  # noqa: N802
-            if self.path != "/api/analyze":
+            if self.path not in ("/api/analyze", "/api/analyze-url"):
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
                 return
 
@@ -117,6 +169,37 @@ def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig):
                     HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                     {"error": f"Payload exceeds {cfg.max_upload_mb} MB limit."},
                 )
+                return
+
+            if self.path == "/api/analyze-url":
+                try:
+                    body = json.loads(self.rfile.read(length).decode("utf-8"))
+                    url = str(body.get("url", "")).strip()
+                    packet, saved = analyze_url(
+                        url=url,
+                        dest_dir=uploads_dir,
+                        breed=body.get("breed") or "mixed",
+                        size_class=body.get("size_class") or None,
+                        age_stage=body.get("age_stage") or "adult",
+                        sex=body.get("sex") or "unknown",
+                        neuter_status=body.get("neuter_status") or "unknown",
+                        config=cfg,
+                    )
+                    verdict = evaluate_packet(packet)
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {
+                            "delivered": verdict.passed,
+                            "playback_url": f"/api/uploads/{saved.name}",
+                            "playback_is_video": saved.suffix.lower() != ".wav",
+                            "packet": packet.to_dict(),
+                            "verdict": verdict.to_dict(),
+                        },
+                    )
+                except URLSecurityError as exc:
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": f"REFUSED [B7]: {exc}"})
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": redact_secrets(str(exc))})
                 return
 
             try:
@@ -158,6 +241,8 @@ def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig):
                     HTTPStatus.OK,
                     {
                         "delivered": verdict.passed,
+                        "playback_url": f"/api/uploads/{saved.name}",
+                        "playback_is_video": saved.suffix.lower() != ".wav",
                         "packet": packet.to_dict(),
                         "verdict": verdict.to_dict(),
                     },

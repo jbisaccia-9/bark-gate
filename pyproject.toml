@@ -17,6 +17,7 @@ dependencies = []
 dev = ["pytest"]
 live = ["google-genai", "anthropic", "openai"]
 audio = ["numpy"]
+url = ["yt-dlp"]
 mcp = ["mcp"]
 
 [project.scripts]
