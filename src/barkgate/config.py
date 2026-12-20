@@ -240,7 +240,7 @@ def load_config(env: dict[str, str] | None = None, base_dir: Path | None = None)
         provider=provider,
         translator=translator,
         gemini_model=e.get("BARKGATE_GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash",
-        anthropic_model=e.get("BARKGATE_ANTHROPIC_MODEL", "claude-sonnet-4-5").strip() or "claude-sonnet-4-5",
+        anthropic_model=e.get("BARKGATE_ANTHROPIC_MODEL", "claude-sonnet-5-5").strip() or "claude-sonnet-5-5",
         openai_model=e.get("BARKGATE_OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini",
         deepl_api_url=e.get("DEEPL_API_URL", "https://api-free.deepl.com/v2/translate").strip(),
         allowed_media_roots=roots,

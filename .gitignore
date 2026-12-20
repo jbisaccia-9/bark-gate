@@ -19,3 +19,8 @@ build/
 *.webm
 *.wav
 !samples/**
+
+# local-only: IDE/OS files, private prepush_guard banned-term list
+.idea/
+.guard/
+.DS_Store
