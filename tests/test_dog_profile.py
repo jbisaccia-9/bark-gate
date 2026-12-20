@@ -57,3 +57,21 @@ def test_morphology_occlusion_rules():
     shih_tzu = resolve_dog_profile("Shih Tzu")
     assert "eyes_brow" in shih_tzu.morphology_occluded_channels
     assert "mouth_muzzle" in shih_tzu.morphology_occluded_channels
+
+
+def test_external_lookup_never_overrides_catalog_anatomy():
+    # A live TheDogAPI result (size/weight only) must not erase known anatomy:
+    # if it did, a docked Frenchie would look long-tailed and B3 would stop
+    # refusing fabricated tail readings whenever THEDOGAPI_KEY is set.
+    api_hit = {"breed": "French Bulldog", "size_class": "small", "avg_weight_kg": 11.0}
+    frenchie = resolve_dog_profile("French Bulldog", external_lookup=api_hit)
+    assert frenchie.profile_source == "bundled_catalog"
+    assert "tail" in frenchie.morphology_occluded_channels
+
+    oes = resolve_dog_profile("Old English Sheepdog", external_lookup=api_hit)
+    assert "eyes_brow" in oes.morphology_occluded_channels
+
+    # Breeds the catalog lacks still use the API's size estimate.
+    rare = resolve_dog_profile("Azawakh", external_lookup={"breed": "Azawakh", "size_class": "large"})
+    assert rare.profile_source == "thedogapi"
+    assert rare.size_class == "large"

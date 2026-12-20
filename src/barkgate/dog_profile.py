@@ -217,21 +217,26 @@ def resolve_dog_profile(
                 matched_key = canon
                 break
 
-    if external_lookup and external_lookup.get("size_class"):
-        meta = {
-            "size": external_lookup["size_class"],
-            "ears": external_lookup.get("ear_type", "drop"),
-            "muzzle": external_lookup.get("muzzle_type", "mesocephalic"),
-            "tail": external_lookup.get("tail_type", "long"),
-            "coat": external_lookup.get("coat_occlusion", "clear"),
-        }
-        canonical_breed = str(external_lookup.get("breed", breed or "mixed"))
-        source = "thedogapi"
-    elif matched_key is not None:
+    # Precedence: the bundled catalog always wins for breeds it knows, because it
+    # carries real morphology (docked tails, brachycephalic muzzles, heavy facial
+    # coats) that B3 relies on to mark channels occluded. TheDogAPI only knows
+    # weight/size, so it is used solely to estimate size for breeds the catalog
+    # lacks - never to overwrite ear/muzzle/tail/coat anatomy.
+    if matched_key is not None:
         meta = BREED_CATALOG[matched_key]
         is_mix = any(tok in cleaned for tok in ("mix", "mixed", "cross", "/"))
         canonical_breed = f"{matched_key.title()} Mix" if is_mix else matched_key.title()
         source = "bundled_catalog"
+    elif external_lookup and external_lookup.get("size_class"):
+        meta = {
+            "size": size_class or external_lookup["size_class"],
+            "ears": ear_type or "semi_prick",
+            "muzzle": muzzle_type or "mesocephalic",
+            "tail": tail_type or "long",
+            "coat": coat_occlusion or "clear",
+        }
+        canonical_breed = str(external_lookup.get("breed", breed or "mixed"))
+        source = "thedogapi"
     else:
         inferred_size = size_class or infer_size_from_weight_kg(weight_kg)
         meta = {

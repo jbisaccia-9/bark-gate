@@ -52,8 +52,8 @@ def lookup_breed_thedogapi(breed_query: str) -> dict[str, Any] | None:
         "breed_group": top.get("breed_group", ""),
         "size_class": infer_size_from_weight_kg(avg_kg),
         "avg_weight_kg": avg_kg,
-        "ear_type": "drop",
-        "muzzle_type": "mesocephalic",
-        "tail_type": "long",
-        "coat_occlusion": "clear",
+        # No ear/muzzle/tail/coat keys on purpose: TheDogAPI doesn't report
+        # anatomy, and guessing "long tail / clear coat" would hide occlusions
+        # from B3. dog_profile.resolve_dog_profile fills those from the catalog
+        # or user input instead.
     }
