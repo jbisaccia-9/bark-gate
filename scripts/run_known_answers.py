@@ -8,8 +8,15 @@ What it does, per clip:
   3. Scores each run against the clip's expected outcome:
        translated -> gate PASS and primary_intent in accept_intents
        refused    -> gate REFUSED with the expected rule among failed_rules
+       abstain    -> no intent claimed: REFUSED on any rule, or PASS with
+                     uncertain_inconclusive (for clips with no barks at all)
      A run where the live provider silently fell back to offline counts as
      "provider_failed", never as right or wrong.
+
+Every clip has a split. "tuning" clips were looked at while fixing the scorer,
+so their numbers are in-sample. "heldout" clips were labelled and committed
+BEFORE any provider ran on them, and nothing is tuned on them afterwards - they
+are the honest numbers. The report keeps the two apart.
 
 It writes evals/RESULTS_known_answers.md (generated - don't hand-edit).
 Live providers cost money and are non-deterministic, so this is NOT run in CI.
@@ -88,6 +95,8 @@ def score(clip: dict, packet, verdict) -> str:
         return "provider_failed"
     if exp["outcome"] == "refused":
         return "correct" if (not verdict.passed and exp["refuse_rule"] in verdict.failed_rules) else "wrong"
+    if exp["outcome"] == "abstain":
+        return "correct" if (not verdict.passed or packet.primary_intent == "uncertain_inconclusive") else "wrong"
     return "correct" if (verdict.passed and packet.primary_intent in exp["accept_intents"]) else "wrong"
 
 
@@ -99,6 +108,7 @@ def main() -> int:
     ap.add_argument("--anthropic-model")
     ap.add_argument("--openai-model")
     ap.add_argument("--only", help="comma list of clip ids to run")
+    ap.add_argument("--split", choices=("all", "tuning", "heldout"), default="all")
     args = ap.parse_args()
 
     for flag, var in (("gemini_model", "BARKGATE_GEMINI_MODEL"), ("anthropic_model", "BARKGATE_ANTHROPIC_MODEL"), ("openai_model", "BARKGATE_OPENAI_MODEL")):
@@ -110,6 +120,8 @@ def main() -> int:
     if args.only:
         wanted = set(args.only.split(","))
         clips = [c for c in clips if c["id"] in wanted]
+    if args.split != "all":
+        clips = [c for c in clips if c["split"] == args.split]
 
     base_cfg = load_config()
     local = {}
@@ -143,7 +155,8 @@ def main() -> int:
                 "provider": f"{provider}:{model}" if provider != "scripted" else "scripted",
                 "clip": clip["id"],
                 "scored": clip["scored"],
-                "expected": clip["expected"]["outcome"] == "refused" and f"REFUSED {clip['expected']['refuse_rule']}" or " / ".join(clip["expected"]["accept_intents"]),
+                "split": clip["split"],
+                "expected": _expected_text(clip["expected"]),
                 "runs": runs,
                 "correct": sum(r["result"] == "correct" for r in runs),
                 "failed": sum(r["result"] == "provider_failed" for r in runs),
@@ -160,32 +173,46 @@ def main() -> int:
     return 0
 
 
+def _expected_text(exp: dict) -> str:
+    if exp["outcome"] == "refused":
+        return f"REFUSED {exp['refuse_rule']}"
+    if exp["outcome"] == "abstain":
+        return "no intent claimed (refused or uncertain)"
+    return " / ".join(exp["accept_intents"])
+
+
 def _write_report(rows: list[dict], providers: list[str], args, clips: list[dict]) -> None:
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     out = [
         "# Known-answer clip results",
         "",
-        f"Generated {ts} by `scripts/run_known_answers.py --providers {','.join(providers)} --repeats {args.repeats}`"
+        f"Generated {ts} by `scripts/run_known_answers.py --providers {','.join(providers)} --repeats {args.repeats} --split {args.split}`"
         " - every number below is captured output, not prose. Live providers are non-deterministic;",
         "re-running will vary. Clips and labels: [`known_answers.json`](known_answers.json).",
         "",
         "## Summary (scored clips only)",
         "",
-        "| provider | correct runs | provider failures | clips fully consistent |",
-        "|---|---|---|---|",
+        "`tuning` = in-sample (the scorer was fixed while looking at these). `heldout` = labelled and",
+        "committed before any run, never tuned on - read this row first.",
+        "",
+        "| provider | split | correct runs | provider failures | clips fully consistent |",
+        "|---|---|---|---|---|",
     ]
     for prov in dict.fromkeys(r["provider"] for r in rows):
-        scored = [r for r in rows if r["provider"] == prov and r["scored"]]
-        total = sum(len(r["runs"]) for r in scored)
-        correct = sum(r["correct"] for r in scored)
-        failed = sum(r["failed"] for r in scored)
-        consistent = sum(1 for r in scored if r["consistency"].split("/")[0] == r["consistency"].split("/")[1])
-        out.append(f"| {prov} | {correct}/{total} | {failed} | {consistent}/{len(scored)} |")
-    out += ["", "## Per clip", "", "| provider | clip | expected | got (most common) | correct | consistency | confidence (each run) |", "|---|---|---|---|---|---|---|"]
+        for split in ("heldout", "tuning"):
+            scored = [r for r in rows if r["provider"] == prov and r["scored"] and r["split"] == split]
+            if not scored:
+                continue
+            total = sum(len(r["runs"]) for r in scored)
+            correct = sum(r["correct"] for r in scored)
+            failed = sum(r["failed"] for r in scored)
+            consistent = sum(1 for r in scored if r["consistency"].split("/")[0] == r["consistency"].split("/")[1])
+            out.append(f"| {prov} | {split} | {correct}/{total} | {failed} | {consistent}/{len(scored)} |")
+    out += ["", "## Per clip", "", "| provider | split | clip | expected | got (most common) | correct | consistency | confidence (each run) |", "|---|---|---|---|---|---|---|---|"]
     for r in rows:
         tag = "" if r["scored"] else " *(not scored)*"
         confs = ", ".join(x["conf"] for x in r["runs"])
-        out.append(f"| {r['provider']} | {r['clip']}{tag} | {r['expected']} | {r['modal']} | {r['correct']}/{len(r['runs'])} | {r['consistency']} | {confs} |")
+        out.append(f"| {r['provider']} | {r['split']} | {r['clip']}{tag} | {r['expected']} | {r['modal']} | {r['correct']}/{len(r['runs'])} | {r['consistency']} | {confs} |")
     out += ["", "## Clip credits", ""]
     for c in clips:
         out.append(f"- [{c['title']}]({c['page_url']}) by {c['author']}, {c['license']}")

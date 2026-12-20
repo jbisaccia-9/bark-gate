@@ -30,13 +30,16 @@ def test_manifest_is_well_formed():
         assert re.fullmatch(r"[0-9a-f]{64}", c["sha256"]), c["id"]
         assert c["label_confidence"] in {"high", "medium", "low"}
         assert c["label_basis"].strip()
+        assert c["split"] in {"tuning", "heldout"}, c["id"]
         exp = c["expected"]
         if exp["outcome"] == "translated":
             assert exp["accept_intents"], c["id"]
             assert set(exp["accept_intents"]) <= set(CANONICAL_INTENTS), c["id"]
-        else:
-            assert exp["outcome"] == "refused"
+        elif exp["outcome"] == "refused":
             assert re.fullmatch(r"B[1-7]", exp["refuse_rule"]), c["id"]
+        else:
+            # abstain: a clip with no barks, where the right answer is to claim nothing
+            assert exp["outcome"] == "abstain", c["id"]
         # Low-confidence labels must never count toward the headline accuracy.
         if c["label_confidence"] == "low":
             assert c["scored"] is False, c["id"]
@@ -56,6 +59,16 @@ def test_every_clip_url_passes_barkgate_url_checks():
         assert host == "upload.wikimedia.org"
 
 
-def test_manifest_covers_both_outcomes():
+def test_manifest_covers_every_outcome():
     outcomes = {c["expected"]["outcome"] for c in _clips() if c["scored"]}
-    assert outcomes == {"translated", "refused"}
+    assert outcomes == {"translated", "refused", "abstain"}
+
+
+def test_heldout_split_is_big_enough_to_mean_something():
+    # The held-out clips are the honest numbers (never tuned on); keep at least
+    # a handful scored, and keep tuning and held-out clips distinct files.
+    clips = _clips()
+    heldout = [c for c in clips if c["split"] == "heldout" and c["scored"]]
+    assert len(heldout) >= 5
+    tuning_files = {c["sha256"] for c in clips if c["split"] == "tuning"}
+    assert not tuning_files & {c["sha256"] for c in heldout}
