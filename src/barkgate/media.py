@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, urlparse
 from .config import URLSecurityError, validate_media_url
 from .models import MediaManifest
 
-SUPPORTED_VIDEO_EXTS = frozenset({".mp4", ".mov", ".webm", ".mkv", ".avi"})
+SUPPORTED_VIDEO_EXTS = frozenset({".mp4", ".mov", ".webm", ".mkv", ".avi", ".ogv"})
 SUPPORTED_AUDIO_EXTS = frozenset({".wav"})
 DIRECT_MEDIA_EXTS = SUPPORTED_VIDEO_EXTS | SUPPORTED_AUDIO_EXTS
 
@@ -34,6 +34,7 @@ CONTENT_TYPE_EXT = {
     "video/mp4": ".mp4",
     "video/quicktime": ".mov",
     "video/webm": ".webm",
+    "video/ogg": ".ogv",
     "video/x-matroska": ".mkv",
     "audio/wav": ".wav",
     "audio/x-wav": ".wav",
@@ -307,27 +308,46 @@ def extract_media_and_audio(
         )
         duration = round(float(probe.stdout.strip() or "0.0"), 3)
 
-        # Extract 16 kHz mono WAV with all container metadata/EXIF stripped (-map_metadata -1)
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-y",
-                "-i",
-                str(media_path),
-                "-map_metadata",
-                "-1",
-                "-vn",
-                "-ac",
-                "1",
-                "-ar",
-                "16000",
-                "-sample_fmt",
-                "s16",
-                str(wav_path),
-            ],
+        # A video with no audio track can't be decoded to WAV (ffmpeg exits with an
+        # error). Instead of crashing, write silence of the same length: the DSP
+        # then finds zero vocalization bursts and gate rule B1 refuses the clip
+        # with a clear reason - the honest outcome for "no bark to translate".
+        audio_probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", str(media_path)],
             capture_output=True,
-            check=True,
+            text=True,
         )
+        has_audio = bool(audio_probe.stdout.strip())
+        if not has_audio:
+            with wave.open(str(wav_path), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)  # 16-bit samples
+                wf.setframerate(16000)
+                wf.writeframes(b"\x00\x00" * int(16000 * max(duration, 0.5)))
+            sidecar = {**sidecar, "audio_track_present": False}
+
+        # Extract 16 kHz mono WAV with all container metadata/EXIF stripped (-map_metadata -1)
+        if has_audio:
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-y",
+                    "-i",
+                    str(media_path),
+                    "-map_metadata",
+                    "-1",
+                    "-vn",
+                    "-ac",
+                    "1",
+                    "-ar",
+                    "16000",
+                    "-sample_fmt",
+                    "s16",
+                    str(wav_path),
+                ],
+                capture_output=True,
+                check=True,
+            )
 
         # Sample up to 6 keyframes evenly spaced across the clip
         fps = max(0.5, min(2.0, 6.0 / max(duration, 1.0)))

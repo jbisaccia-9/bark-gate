@@ -186,3 +186,28 @@ def test_clean_aligned_evidence_still_reaches_high_calibrated(tmp_path: Path):
     packet = analyze_clip(media_path=wav, safe_relpath="data/clips/02-gsd-adult-territorial.wav")
     assert packet.confidence.band_label == "high_calibrated"
     assert not any("partial" in p or "welfare" in p for p in packet.confidence.penalties)
+
+
+def test_video_without_audio_track_is_refused_on_b1_not_crashed(tmp_path: Path):
+    # A real-world clip (beach-fetch-no-audio in evals/) has no audio stream;
+    # ffmpeg's WAV extraction used to raise and crash the whole pipeline.
+    import shutil
+    import subprocess
+
+    import pytest
+
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        pytest.skip("ffmpeg not installed")
+    from barkgate.gate import evaluate_packet
+    from barkgate.pipeline import analyze_clip
+
+    clip = tmp_path / "silent.mp4"
+    # lavfi testsrc = ffmpeg's built-in test pattern; no -f lavfi audio input, so no audio stream.
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=1:size=160x120:rate=10", str(clip)],
+        check=True,
+    )
+    packet = analyze_clip(media_path=clip, safe_relpath="uploads/silent.mp4")
+    verdict = evaluate_packet(packet)
+    assert not verdict.passed
+    assert "B1" in verdict.failed_rules

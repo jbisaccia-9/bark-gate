@@ -29,12 +29,13 @@ from .pipeline import analyze_clip, analyze_url
 from .seed import seed_corpus
 
 STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
-ALLOWED_UPLOAD_EXTS = frozenset({".mp4", ".mov", ".webm", ".mkv", ".wav"})
+ALLOWED_UPLOAD_EXTS = frozenset({".mp4", ".mov", ".webm", ".mkv", ".ogv", ".wav"})
 MIME_BY_EXT = {
     ".mp4": "video/mp4",
     ".mov": "video/quicktime",
     ".webm": "video/webm",
     ".mkv": "video/x-matroska",
+    ".ogv": "video/ogg",
     ".wav": "audio/wav",
 }
 
@@ -209,7 +210,7 @@ def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig):
                 if ext not in ALLOWED_UPLOAD_EXTS:
                     self._send_json(
                         HTTPStatus.BAD_REQUEST,
-                        {"error": f"Unsupported file extension {ext!r}. Use .mp4, .mov, .webm, or .wav."},
+                        {"error": f"Unsupported file extension {ext!r}. Use .mp4, .mov, .webm, .mkv, .ogv, or .wav."},
                     )
                     return
 
