@@ -4,6 +4,14 @@
 
 **A canine video vocalization & facial expression analyzer (7 languages, calibrated confidence bounds) — and the gate that refuses any translation that fabricates human stories, ignores breed/age/sex anatomy, overclaims certainty, drops a language, or leaks secrets.**
 
+> **About this project.** bark-gate is a fun experiment built with **Google
+> Antigravity** to explore its capabilities in end-to-end product development,
+> from DSP and multimodal analysis to the gate, the web UI, CI, and the GitHub
+> Pages demo. **Claude** (via Claude Code) assisted with the later revisions to
+> deploy it and fix the issues that surfaced in the first live runs: wiring and
+> hardening the live providers, SSRF redirect checks, breed-anatomy handling,
+> confidence calibration, and repo hygiene.
+
 Consumer "dog translator" apps fail in predictable, quiet ways. They treat a
 Chihuahua's 900 Hz play bark and a Great Dane's 180 Hz alert bark on the same
 unnormalized pitch scale. They fabricate tail-wag readings on a docked French
@@ -65,9 +73,14 @@ embedded credentials, and optional `BARKGATE_ALLOWED_URL_HOSTS`).
 ### Optional external APIs (configured by environment variable name only)
 
 - **Multimodal vision/video (`BARKGATE_PROVIDER`):** `scripted` (default, zero
-  keys), `gemini` (`GEMINI_API_KEY`, native video/keyframe + audio telemetry),
-  `anthropic` (`ANTHROPIC_API_KEY`, keyframes + acoustic telemetry), or
-  `openai` (`OPENAI_API_KEY`, keyframes + acoustic telemetry).
+  keys), `gemini` (`GEMINI_API_KEY`; sends the clip itself when it is 14 MB or
+  smaller, otherwise sampled keyframes), `anthropic` (`ANTHROPIC_API_KEY`;
+  keyframes + acoustic telemetry), or `openai` (`OPENAI_API_KEY`; keyframes +
+  acoustic telemetry). Claude and OpenAI replies are constrained to a strict
+  JSON schema of the allowed DogFACS labels. Live calls wait up to
+  `BARKGATE_PROVIDER_TIMEOUT_SEC` (default 90 s) and retry overload errors
+  (429/5xx). If a provider still fails, the clip is scored audio-only and the
+  CLI prints a `WARNING` with the reason, never a silent `PASS`.
 - **7-language translation (`BARKGATE_TRANSLATOR`):** `offline` (default,
   verified phrasing for **English, Spanish, Portuguese, Mandarin, French,
   Japanese, and Korean**), `deepl` (`DEEPL_API_KEY`), or `google`
@@ -75,6 +88,28 @@ embedded credentials, and optional `BARKGATE_ALLOWED_URL_HOSTS`).
 - **Breed metadata (`THEDOGAPI_KEY`):** Optional live breed weight/group lookup
   via TheDogAPI; absent a key, `dog_profile.py` resolves 70+ curated breeds
   plus universal mixed/unknown size-class fallbacks locally.
+
+### First live run: one real clip, three providers
+
+A 3.4 s CC BY 4.0 clip from Wikimedia Commons
+([dog behind a fence](https://commons.wikimedia.org/wiki/File:Pahrump,_Nevada_-_Dog_behind_fence_says_Bark_Bark_Bark_Bark.webm))
+was run through every provider. The visual cues were then re-extracted 3 times
+per provider to check consistency:
+
+| provider | reading | visual cues identical across 3 runs | avg time |
+|---|---|---|---|
+| offline (audio only) | play_solicitation, 57% [36–78] | n/a | ~5 s |
+| `gemini-3.8-flash` (video) | **territorial_alert**, 60% [44–77] | 5/5 | ~24 s |
+| `claude-sonnet-5-5` (keyframes) | **territorial_alert**, 59% [42–76] | 5/5 | ~3 s |
+| `gpt-6.2-sol` (keyframes) | n/a | 3/5 | ~3 s |
+| `gpt-5.4-mini` (keyframes) | attention_demand, 78% (before the calibration fix) | 2/5 | ~3 s |
+
+Gemini and Claude agreed with each other, and with a manual look at the frames:
+an alert dog standing square with its tail high. In both runs the audio still
+pointed toward play, so the audio–visual conflict penalty kept confidence
+moderate. That inconsistent `gpt-5.4-mini` run exposed a calibration hole, now
+closed: see *How confidence is capped* below. **Recommended live setup:
+`gemini`, with `anthropic` as a cross-check.**
 
 ### Path-jailed MCP server
 
@@ -106,6 +141,21 @@ delivered.
 | **B5 languages** | missing any of the 7 target languages (`en, es, pt, zh, fr, ja, ko`), empty text, intent/confidence-range drift from canonical English, or missing localized welfare notes |
 | **B6 welfare** | missing calm welfare/safety escalation on `pain_or_discomfort`, `fearful_warning`, or `resource_guarding` clips, or dismissive/joke phrasing on welfare-sensitive signals |
 | **B7 hygiene** | unstripped EXIF/GPS metadata, absolute or traversal media paths (`..`, `%2e`), leaked local host paths, or API key/secret patterns anywhere in the serialized packet |
+
+### How confidence is capped
+
+The point estimate never exceeds 85%, and these conditions pull it lower:
+
+- **Audio–visual conflict** (e.g. audio says play, video says territorial):
+  capped at 62%, with a wider interval.
+- **Partial agreement**: audio and video favour *different* intents from the
+  same family (e.g. play vs attention-seeking). Capped at 72% and never labelled
+  `high_calibrated`.
+- **Unresolved welfare cue**: a visible pain squint, whale eye, crouch, tucked
+  tail, snarl, or guarding hunch that the verdict doesn't explain. Capped at
+  60%, and it always attaches the calm welfare note that matches the cue (pain
+  cues get the pain note).
+- **Low SNR (< 10 dB)**: capped at 65%.
 
 ## The seven counterexamples
 
@@ -180,9 +230,11 @@ tests/               unit, DSP, calibration, isolated counterexample, secret-hyg
   without a visual provider, real uploads fall back honestly to audio-only mode
   with all visual channels marked `occluded` and widened confidence bounds.
 - **Live external APIs are not exercised in CI.** Gemini, Anthropic, OpenAI,
-  DeepL, Google Translate, and TheDogAPI adapters are wired cleanly behind
-  environment variables and fail closed/fall back gracefully offline, but CI
-  stays 100% zero-key and deterministic.
+  DeepL, Google Translate, and TheDogAPI adapters are wired behind environment
+  variables and fall back to offline with a visible warning. CI stays 100%
+  zero-key and deterministic; request shapes are unit-tested with stubbed
+  responses. The vision providers were exercised manually on one real clip
+  (above), which is a smoke test, not an accuracy benchmark.
 - **B2 and B6 guard against known fabrication and dismissal patterns**, not
   every possible subtle phrasing mistake by a third-party LLM; they are a
   deterministic floor alongside structured cue tracing, not a replacement for
