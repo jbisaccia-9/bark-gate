@@ -217,3 +217,69 @@ def test_youtube_id_extraction_and_mcp_url_ssrf_refusal(tmp_path: Path):
         kit.analyze_dog_video_url("http://169.254.169.254/latest/meta-data/")
 
 
+
+
+def _redirect_server(location: str):
+    """Start a throwaway local HTTP server whose every response is a 302 to `location`."""
+    import http.server
+    import threading
+
+    class _Redirect(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - stdlib naming
+            self.send_response(302)
+            self.send_header("Location", location)
+            self.end_headers()
+
+        def log_message(self, *args):  # keep pytest output quiet
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), _Redirect)  # port 0 = any free port
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def test_redirect_to_internal_address_is_blocked_before_request():
+    # The local server stands in for a public host that 302s to cloud metadata.
+    # Our handler must refuse the hop before urllib ever connects to it.
+    import urllib.request
+
+    import pytest
+
+    from barkgate.config import URLSecurityError
+    from barkgate.media import _ValidatingRedirectHandler
+
+    srv = _redirect_server("http://169.254.169.254/latest/meta-data/")
+    try:
+        opener = urllib.request.build_opener(_ValidatingRedirectHandler((), False))
+        with pytest.raises(URLSecurityError, match="169.254.169.254"):
+            opener.open(f"http://127.0.0.1:{srv.server_port}/dog.mp4", timeout=5)
+    finally:
+        srv.shutdown()
+
+
+def test_redirect_to_host_outside_allowlist_is_blocked():
+    import urllib.request
+
+    import pytest
+
+    from barkgate.config import URLSecurityError
+    from barkgate.media import _ValidatingRedirectHandler
+
+    srv = _redirect_server("https://evil.example.net/dog.mp4")
+    try:
+        opener = urllib.request.build_opener(_ValidatingRedirectHandler(("wikimedia.org",), False))
+        with pytest.raises(URLSecurityError, match="not in BARKGATE_ALLOWED_URL_HOSTS"):
+            opener.open(f"http://127.0.0.1:{srv.server_port}/dog.mp4", timeout=5)
+    finally:
+        srv.shutdown()
+
+
+def test_ytdlp_command_is_locked_down():
+    from barkgate.media import build_ytdlp_command
+
+    cmd = build_ytdlp_command("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "/tmp/out.%(ext)s", 50)
+    assert "--ignore-config" in cmd
+    assert cmd[cmd.index("--use-extractors") + 1] == "default,-generic"
+    assert "--no-exec" in cmd and "--no-playlist" in cmd
+    # URL is always the final argument, after "--", so it can never parse as a flag.
+    assert cmd[-2:] == ["--", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"]

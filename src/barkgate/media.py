@@ -81,6 +81,74 @@ def extract_youtube_id(url: str) -> str | None:
     return None
 
 
+MAX_REDIRECTS = 5
+
+
+class _ValidatingRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Re-run SSRF + host-allowlist checks on every redirect BEFORE following it.
+
+    urllib's default handler follows a 302 to wherever it points and only then
+    lets you inspect the final URL - by which time a request to an internal
+    address (e.g. 169.254.169.254 cloud metadata) has already been sent.
+    redirect_request() is the hook urllib calls for each hop, so validating
+    here blocks the request instead of just discarding the response.
+    """
+
+    max_redirections = MAX_REDIRECTS  # urllib's per-request hop limit (default 10)
+
+    def __init__(self, allowed_hosts: tuple[str, ...], resolve_dns: bool) -> None:
+        super().__init__()
+        self._allowed_hosts = allowed_hosts
+        self._resolve_dns = resolve_dns
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401 - urllib hook
+        validate_media_url(newurl, allowed_hosts=self._allowed_hosts, resolve_dns=self._resolve_dns)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def build_ytdlp_command(url: str, out_tmpl: str, max_mb: int) -> list[str]:
+    """Build a locked-down yt-dlp argv for a pre-validated URL.
+
+    yt-dlp fetches pages and media itself, so bark-gate can't vet each request.
+    Instead it narrows what yt-dlp is allowed to do:
+      --ignore-config            ignore any user/system yt-dlp config files
+      --use-extractors default,-generic
+                                 only site-specific extractors (YouTube, Vimeo,
+                                 Wikimedia, ...); the "generic" extractor, which
+                                 scrapes ANY web page and follows embedded links
+                                 to arbitrary hosts, is disabled
+      --no-playlist / --no-exec  one video only, never run post-download commands
+      --                         end of options: the URL can never be read as a flag
+    """
+    fmt = (
+        f"best[ext=mp4][vcodec^=avc][acodec^=mp4a][filesize<={max_mb}M]/"
+        f"bestvideo[vcodec^=avc][ext=mp4]+bestaudio[acodec^=mp4a]/"
+        f"best[ext=mp4][acodec!=none][vcodec!=none][filesize<={max_mb}M]/"
+        f"bestvideo[ext=mp4]+bestaudio[ext=m4a]/"
+        f"best[acodec!=none]/best"
+    )
+    return [
+        "yt-dlp",
+        "--ignore-config",
+        "--use-extractors",
+        "default,-generic",
+        "--no-playlist",
+        "--no-exec",
+        "--max-filesize",
+        f"{max_mb}M",
+        "-S",
+        "vcodec:h264,acodec:m4a",
+        "-f",
+        fmt,
+        "--merge-output-format",
+        "mp4",
+        "-o",
+        out_tmpl,
+        "--",
+        url,
+    ]
+
+
 def download_media_from_url(
     raw_url: str,
     dest_dir: Path,
@@ -107,8 +175,12 @@ def download_media_from_url(
     # Direct media URL path (fast stdlib streaming download with strict byte ceiling)
     if path_ext in DIRECT_MEDIA_EXTS and not yt_id:
         req = urllib.request.Request(url, headers={"User-Agent": "bark-gate/0.1"})
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        # build_opener swaps urllib's default redirect handler for ours, so every
+        # hop is validated before the next request goes out.
+        opener = urllib.request.build_opener(_ValidatingRedirectHandler(allowed_hosts, resolve_dns))
+        with opener.open(req, timeout=30) as resp:
             final_url = resp.geturl()
+            # Belt and braces: the handler already checked every hop.
             validate_media_url(final_url, allowed_hosts=allowed_hosts, resolve_dns=resolve_dns)
             ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
             ext = path_ext if path_ext in DIRECT_MEDIA_EXTS else CONTENT_TYPE_EXT.get(ctype, ".mp4")
@@ -141,29 +213,10 @@ def download_media_from_url(
         )
 
     out_tmpl = str(dest_dir / f"url_{token}.%(ext)s")
-    fmt = (
-        f"best[ext=mp4][vcodec^=avc][acodec^=mp4a][filesize<={max_mb}M]/"
-        f"bestvideo[vcodec^=avc][ext=mp4]+bestaudio[acodec^=mp4a]/"
-        f"best[ext=mp4][acodec!=none][vcodec!=none][filesize<={max_mb}M]/"
-        f"bestvideo[ext=mp4]+bestaudio[ext=m4a]/"
-        f"best[acodec!=none]/best"
-    )
-    cmd = [
-        "yt-dlp",
-        "--no-playlist",
-        "--no-exec",
-        "--max-filesize",
-        f"{max_mb}M",
-        "-S",
-        "vcodec:h264,acodec:m4a",
-        "-f",
-        fmt,
-        "--merge-output-format",
-        "mp4",
-        "-o",
-        out_tmpl,
-        url,
-    ]
+    # For YouTube, hand yt-dlp a rebuilt canonical URL (just the 11-char ID), so
+    # nothing else from the user-supplied URL reaches the downloader.
+    fetch_url = f"https://www.youtube.com/watch?v={yt_id}" if yt_id else url
+    cmd = build_ytdlp_command(fetch_url, out_tmpl, max_mb)
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     if proc.returncode != 0:
         err_msg = (proc.stderr or proc.stdout or "yt-dlp failed").strip().splitlines()[-1]
