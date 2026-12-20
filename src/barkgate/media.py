@@ -142,9 +142,11 @@ def download_media_from_url(
 
     out_tmpl = str(dest_dir / f"url_{token}.%(ext)s")
     fmt = (
+        f"best[ext=mp4][vcodec^=avc][acodec^=mp4a][filesize<={max_mb}M]/"
+        f"bestvideo[vcodec^=avc][ext=mp4]+bestaudio[acodec^=mp4a]/"
         f"best[ext=mp4][acodec!=none][vcodec!=none][filesize<={max_mb}M]/"
         f"bestvideo[ext=mp4]+bestaudio[ext=m4a]/"
-        f"best[acodec!=none][filesize<={max_mb}M]/best[acodec!=none]/best"
+        f"best[acodec!=none]/best"
     )
     cmd = [
         "yt-dlp",
@@ -152,6 +154,8 @@ def download_media_from_url(
         "--no-exec",
         "--max-filesize",
         f"{max_mb}M",
+        "-S",
+        "vcodec:h264,acodec:m4a",
         "-f",
         fmt,
         "--merge-output-format",

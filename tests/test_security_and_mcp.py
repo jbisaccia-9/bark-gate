@@ -155,6 +155,9 @@ def test_web_ui_ships_playback_and_hud_overlay():
         'id="unmuteBanner"',
         'id="subLangSelect"',
         "function playWithAudio",
+        "function ytPost",
+        "function isSameOriginMedia",
+        "enablejsapi=1",
         "/api/analyze-url",
         "createMediaElementSource",
     ):
