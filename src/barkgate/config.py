@@ -111,9 +111,40 @@ def parse_allowed_roots(raw: str | None, base_dir: Path | None = None) -> tuple[
     return tuple(roots)
 
 
+def load_dotenv_file(dotenv_path: Path) -> dict[str, str]:
+    """Parse a simple KEY=VALUE .env file without modifying global state."""
+    parsed: dict[str, str] = {}
+    if not dotenv_path.exists() or not dotenv_path.is_file():
+        return parsed
+    for raw_line in dotenv_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        if key.startswith("export "):
+            key = key[len("export ") :].strip()
+        val = val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+            val = val[1:-1]
+        if key:
+            parsed[key] = val
+    return parsed
+
+
 def load_config(env: dict[str, str] | None = None, base_dir: Path | None = None) -> AppConfig:
-    """Load runtime config from environment variables without copying secret values into config."""
-    e = os.environ if env is None else env
+    """Load runtime config from environment variables (plus local .env fallback) without copying secrets."""
+    if env is None:
+        base = (base_dir or Path.cwd()).resolve()
+        file_vals = load_dotenv_file(base / ".env")
+        # Export file defaults into os.environ only if not already set in the shell,
+        # so provider clients reading os.environ at call time work seamlessly.
+        for k, v in file_vals.items():
+            if v and k not in os.environ:
+                os.environ[k] = v
+        e: dict[str, str] = {**file_vals, **os.environ}
+    else:
+        e = env
     provider = e.get("BARKGATE_PROVIDER", "scripted").strip().lower() or "scripted"
     translator = e.get("BARKGATE_TRANSLATOR", "offline").strip().lower() or "offline"
     roots = parse_allowed_roots(e.get("BARKGATE_ALLOWED_MEDIA_ROOTS"), base_dir=base_dir)

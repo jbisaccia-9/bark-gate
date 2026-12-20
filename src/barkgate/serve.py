@@ -76,6 +76,29 @@ def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig):
                 self._send_json(HTTPStatus.OK, {"items": items})
                 return
 
+            if self.path.startswith("/api/media/"):
+                raw_name = Path(self.path[len("/api/media/") :]).name
+                if not raw_name.endswith(".wav"):
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Only .wav seeded clips are served here."})
+                    return
+                clip_path = (data_dir / "clips" / raw_name).resolve()
+                try:
+                    clip_path.relative_to((data_dir / "clips").resolve())
+                except ValueError:
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "Path outside seeded clips directory."})
+                    return
+                if not clip_path.exists():
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "Clip not found"})
+                    return
+                raw_bytes = clip_path.read_bytes()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Length", str(len(raw_bytes)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(raw_bytes)
+                return
+
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
         def do_POST(self) -> None:  # noqa: N802

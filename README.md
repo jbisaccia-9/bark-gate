@@ -46,8 +46,8 @@ CI.
 ## The live stack (real videos, multimodal APIs, 7 languages, MCP)
 
 ```bash
-cp .env.example .env                                   # fill in only the optional APIs you want; .env is gitignored
-python -m barkgate serve data                          # localhost-only web UI at http://127.0.0.1:8710
+cp .env.example .env                                   # fill in only the optional APIs you want; loaded automatically (.env is gitignored)
+python -m barkgate serve data                          # localhost-only web UI at http://127.0.0.1:8710 (video playback + live HUD overlay)
 python -m barkgate analyze uploads/my_dog.mp4 \
   --breed "French Bulldog" --age adult --sex female --neuter altered
 ```

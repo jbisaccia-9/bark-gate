@@ -123,3 +123,33 @@ def test_mcp_toolkit_enforces_path_jail_and_gate(tmp_path: Path):
     # Traversal outside authorized root is refused
     with pytest.raises(PathBoundaryError):
         kit.analyze_dog_video("../outside/escape.wav")
+
+
+def test_dotenv_loader_parses_values_without_overwriting_shell(tmp_path: Path):
+    from barkgate.config import load_dotenv_file
+
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(
+        '# comment\nBARKGATE_PROVIDER=gemini\nexport BARKGATE_TRANSLATOR="deepl"\nEMPTY_KEY=\n',
+        encoding="utf-8",
+    )
+    parsed = load_dotenv_file(dotenv)
+    assert parsed["BARKGATE_PROVIDER"] == "gemini"
+    assert parsed["BARKGATE_TRANSLATOR"] == "deepl"
+    assert parsed["EMPTY_KEY"] == ""
+
+
+def test_web_ui_ships_playback_and_hud_overlay():
+    repo_root = Path(__file__).resolve().parents[1]
+    html = (repo_root / "src" / "barkgate" / "static" / "index.html").read_text(encoding="utf-8")
+    for token in (
+        'id="stageVideo"',
+        'id="hudCanvas"',
+        'id="hudProgress"',
+        'id="timelineBar"',
+        'id="dropzone"',
+        'id="subLangSelect"',
+        "createMediaElementSource",
+    ):
+        assert token in html, f"missing expected playback/overlay element {token!r} in static/index.html"
+

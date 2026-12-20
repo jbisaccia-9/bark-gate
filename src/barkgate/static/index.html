@@ -6,37 +6,84 @@
 <title>bark-gate — Gated Canine Vocalization &amp; Expression Analyzer</title>
 <style>
   :root {
-    --bg: #0f1117; --surface: #171b24; --surface2: #1f2533; --border: #2c3548;
-    --text: #e8edf5; --muted: #9aa6bc; --accent: #5bb8ff; --pass: #3ddc97;
-    --warn: #ffb454; --fail: #ff6b6b; --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --bg: #0c0f15; --surface: #141923; --surface2: #1c2331; --border: #2a3448;
+    --text: #e9eef7; --muted: #93a2bc; --accent: #5bb8ff; --accent2: #7c6bff;
+    --pass: #3ddc97; --warn: #ffb454; --fail: #ff6b6b;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: var(--font); background: var(--bg); color: var(--text); line-height: 1.5; }
-  header { padding: 20px 28px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+  header { padding: 18px 26px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; background: var(--surface); }
   h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
   .subtitle { color: var(--muted); font-size: 13px; }
-  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--surface2); border: 1px solid var(--border); }
-  .pill.pass { color: var(--pass); border-color: rgba(61,220,151,.35); }
-  .pill.fail { color: var(--fail); border-color: rgba(255,107,107,.35); }
-  .pill.warn { color: var(--warn); border-color: rgba(255,180,84,.4); }
-  main { max-width: 1180px; margin: 0 auto; padding: 24px; display: grid; grid-template-columns: 330px 1fr; gap: 22px; }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--surface2); border: 1px solid var(--border); }
+  .pill.pass { color: var(--pass); border-color: rgba(61,220,151,.4); }
+  .pill.fail { color: var(--fail); border-color: rgba(255,107,107,.4); }
+  .pill.warn { color: var(--warn); border-color: rgba(255,180,84,.45); }
+  .pill.live { color: var(--accent); border-color: rgba(91,184,255,.5); }
+  main { max-width: 1220px; margin: 0 auto; padding: 22px; display: grid; grid-template-columns: 335px 1fr; gap: 22px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
-  .card h2 { margin: 0 0 12px; font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .card h2 { margin: 0 0 12px; font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
   label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
   input, select, button { width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); font-size: 13px; }
-  button.primary { background: var(--accent); color: #08121c; font-weight: 700; border: none; cursor: pointer; margin-top: 14px; }
+  button.primary { background: var(--accent); color: #06131f; font-weight: 700; border: none; cursor: pointer; margin-top: 14px; transition: filter .15s; }
   button.primary:hover { filter: brightness(1.08); }
+  button.primary:disabled { opacity: .55; cursor: wait; }
+  .dropzone { border: 1.5px dashed var(--border); border-radius: 10px; padding: 16px 12px; text-align: center; background: var(--surface2); cursor: pointer; transition: border-color .15s, background .15s; }
+  .dropzone:hover, .dropzone.dragover { border-color: var(--accent); background: #202a3d; }
+  .dropzone strong { display: block; font-size: 13px; color: var(--text); }
+  .dropzone span { display: block; font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .dropzone .fname { color: var(--accent); font-weight: 600; margin-top: 6px; word-break: break-all; }
   .clip-btn { text-align: left; cursor: pointer; margin-bottom: 8px; padding: 10px 12px; transition: border-color .15s; }
   .clip-btn:hover, .clip-btn.active { border-color: var(--accent); background: #222b3d; }
   .clip-btn .title { font-weight: 600; font-size: 13px; display: block; }
   .clip-btn .meta { font-size: 11px; color: var(--muted); }
+
+  /* Video + Live Visualization Stage */
+  .stage-card { padding: 14px; }
+  .stage-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .stage-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .mini-btn { width: auto; padding: 5px 10px; font-size: 12px; cursor: pointer; background: var(--surface2); border: 1px solid var(--border); border-radius: 7px; color: var(--text); }
+  .mini-btn:hover, .mini-btn.active { border-color: var(--accent); color: var(--accent); }
+  .mini-select { width: auto; padding: 5px 8px; font-size: 12px; border-radius: 7px; }
+  .stage-wrap { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 250px; background: #070a10; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
+  .stage-wrap video { width: 100%; height: 100%; object-fit: contain; display: block; background: #05070c; }
+  .stage-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .hud-layer { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 12px; transition: opacity .2s; }
+  .hud-layer.hidden { opacity: 0; }
+  .hud-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+  .hud-chip-group { display: flex; flex-wrap: wrap; gap: 6px; max-width: 72%; }
+  .hud-chip { background: rgba(12, 16, 24, 0.78); backdrop-filter: blur(6px); border: 1px solid rgba(91,184,255,.35); border-radius: 7px; padding: 4px 8px; font-size: 11px; color: #e8f3ff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .hud-chip.occluded { border-color: rgba(255,180,84,.5); color: #ffd9a0; }
+  .hud-chip.active-burst { border-color: rgba(61,220,151,.8); color: #b8ffdf; box-shadow: 0 0 12px rgba(61,220,151,.35); }
+  .hud-status { background: rgba(12, 16, 24, 0.85); backdrop-filter: blur(6px); border: 1px solid rgba(91,184,255,.5); border-radius: 8px; padding: 6px 10px; font-size: 11px; font-weight: 600; color: var(--accent); display: flex; align-items: center; gap: 7px; }
+  .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.1s infinite; }
+  .pulse-dot.pass { background: var(--pass); animation: none; }
+  @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.8); } }
+  .hud-bottom { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  .hud-steps { width: 100%; max-width: 560px; background: rgba(10, 14, 22, 0.86); backdrop-filter: blur(8px); border: 1px solid rgba(91,184,255,.4); border-radius: 10px; padding: 9px 12px; font-size: 12px; }
+  .hud-steps-bar { height: 4px; background: rgba(255,255,255,.1); border-radius: 999px; overflow: hidden; margin-top: 6px; }
+  .hud-steps-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--pass)); width: 0%; transition: width .35s ease; }
+  .hud-subtitle { max-width: 92%; background: rgba(8, 11, 17, 0.84); backdrop-filter: blur(6px); border: 1px solid rgba(255,255,255,.14); border-radius: 9px; padding: 7px 14px; font-size: 14px; text-align: center; color: #fff; }
+  .hud-subtitle small { display: block; font-size: 11px; color: var(--accent); margin-bottom: 2px; }
+
+  /* Vocalization burst timeline scrubber */
+  .timeline-wrap { margin-top: 10px; }
+  .timeline-bar { position: relative; height: 26px; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; cursor: pointer; }
+  .timeline-burst { position: absolute; top: 3px; bottom: 3px; background: rgba(91,184,255,.42); border: 1px solid var(--accent); border-radius: 4px; cursor: pointer; }
+  .timeline-burst:hover { background: rgba(61,220,151,.55); border-color: var(--pass); }
+  .timeline-head { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--warn); pointer-events: none; }
+  .timeline-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+  /* Results widgets */
   .conf-bar-wrap { position: relative; height: 14px; background: var(--surface2); border-radius: 999px; overflow: hidden; margin: 8px 0 6px; border: 1px solid var(--border); }
   .conf-range { position: absolute; top: 0; bottom: 0; background: rgba(91,184,255,.32); }
   .conf-point { position: absolute; top: -1px; bottom: -1px; width: 4px; background: var(--accent); border-radius: 2px; }
   .conf-cap { position: absolute; top: 0; bottom: 0; left: 85%; width: 2px; background: var(--warn); opacity: .75; }
-  .lang-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
-  .lang-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .lang-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); gap: 10px; }
+  .lang-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; cursor: pointer; transition: border-color .15s; }
+  .lang-card:hover, .lang-card.selected { border-color: var(--accent); }
   .lang-card .lang-hdr { display: flex; justify-content: space-between; font-size: 11px; color: var(--accent); font-weight: 700; text-transform: uppercase; margin-bottom: 6px; }
   .lang-card .tr-text { font-size: 14px; margin: 0; }
   .lang-card .w-note { font-size: 11px; color: var(--warn); margin-top: 6px; }
@@ -46,7 +93,7 @@
   .kv .v { font-size: 13px; font-weight: 600; margin-top: 2px; }
   .rule-row { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.05); font-size: 13px; }
   .rule-row:last-child { border-bottom: none; }
-  .welfare-box { background: rgba(255,180,84,.12); border: 1px solid rgba(255,180,84,.45); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; color: #ffe0b2; font-size: 13px; }
+  .welfare-box { background: rgba(255,180,84,.12); border: 1px solid rgba(255,180,84,.45); border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; color: #ffe0b2; font-size: 13px; }
   .err { color: var(--fail); font-size: 13px; margin-top: 8px; }
 </style>
 </head>
@@ -54,7 +101,7 @@
 <header>
   <div>
     <h1>bark-gate</h1>
-    <div class="subtitle">Gated canine vocalization &amp; expression analyzer · 7 languages · calibrated confidence bounds (max 85%)</div>
+    <div class="subtitle">Gated canine video analyzer · live playback HUD · 7 languages · calibrated confidence bounds (max 85%)</div>
   </div>
   <div id="cfgBadge" class="pill">Loading config…</div>
 </header>
@@ -62,13 +109,19 @@
 <main>
   <aside>
     <div class="card">
-      <h2>Upload Video / Audio</h2>
+      <h2>Upload Dog Video / Audio</h2>
       <form id="uploadForm">
-        <label>Clip (.mp4, .mov, .webm, .wav)</label>
-        <input type="file" id="mediaFile" accept=".mp4,.mov,.webm,.mkv,.wav" required>
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Choose or drop dog video or audio file">
+          <strong>Drop dog video here or click to browse</strong>
+          <span>.mp4, .mov, .webm, .mkv, or .wav · plays live during analysis</span>
+          <div id="chosenFile" class="fname"></div>
+        </div>
+        <input type="file" id="mediaFile" accept=".mp4,.mov,.webm,.mkv,.wav,video/*,audio/*" style="display:none;">
+
         <label>Breed (any breed or "mixed")</label>
         <input type="text" id="breed" list="breedList" value="Mixed" placeholder="e.g. Chihuahua, French Bulldog, Mixed">
         <datalist id="breedList"></datalist>
+
         <label>Size Class (optional override)</label>
         <select id="sizeClass">
           <option value="">Auto from breed / default</option>
@@ -78,6 +131,7 @@
           <option value="large">Large (25–42 kg)</option>
           <option value="giant">Giant (&gt;42 kg)</option>
         </select>
+
         <label>Age Stage</label>
         <select id="ageStage">
           <option value="puppy">Puppy</option>
@@ -85,12 +139,14 @@
           <option value="adult" selected>Adult</option>
           <option value="senior">Senior</option>
         </select>
+
         <label>Sex / Neuter Status</label>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
           <select id="sex"><option value="unknown">Sex: Unknown</option><option value="female">Female</option><option value="male">Male</option></select>
           <select id="neuter"><option value="unknown">Status: Unknown</option><option value="altered">Spayed/Neutered</option><option value="intact">Intact</option></select>
         </div>
-        <button type="submit" class="primary">Analyze &amp; Run B1–B7 Gate</button>
+
+        <button type="submit" id="submitBtn" class="primary">Analyze Video &amp; Run B1–B7 Gate</button>
         <div id="uploadErr" class="err"></div>
       </form>
     </div>
@@ -101,19 +157,440 @@
     </div>
   </aside>
 
-  <section id="detailPane">
-    <div class="card"><p class="subtitle">Select a seeded clip or upload a dog video/WAV clip to inspect acoustic DSP, DogFACS cues, calibrated confidence range, 7-language translations, and the B1–B7 gate verdict.</p></div>
+  <section>
+    <!-- Live Playback & AI Visualization Overlay Stage -->
+    <div class="card stage-card">
+      <div class="stage-toolbar">
+        <div>
+          <strong style="font-size:14px;" id="stageTitle">Playback &amp; Live Analysis Stage</strong>
+          <div class="subtitle" id="stageSub">Select a clip or drop a dog video to preview and inspect real-time cues</div>
+        </div>
+        <div class="stage-controls">
+          <button type="button" id="playPauseBtn" class="mini-btn">Play</button>
+          <button type="button" id="muteBtn" class="mini-btn">Unmute</button>
+          <button type="button" id="overlayToggleBtn" class="mini-btn active">HUD Overlay: On</button>
+          <select id="subLangSelect" class="mini-select" title="Overlay subtitle language">
+            <option value="en">Sub: EN</option>
+            <option value="es">Sub: ES</option>
+            <option value="pt">Sub: PT</option>
+            <option value="zh">Sub: ZH</option>
+            <option value="fr">Sub: FR</option>
+            <option value="ja">Sub: JA</option>
+            <option value="ko">Sub: KO</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="stage-wrap" id="stageWrap">
+        <video id="stageVideo" playsinline preload="metadata"></video>
+        <audio id="stageAudio" preload="metadata" style="display:none;"></audio>
+        <canvas id="hudCanvas"></canvas>
+
+        <div id="hudLayer" class="hud-layer">
+          <div class="hud-top">
+            <div id="hudChips" class="hud-chip-group"></div>
+            <div id="hudStatus" class="hud-status"><span class="pulse-dot pass"></span><span>READY</span></div>
+          </div>
+          <div class="hud-bottom">
+            <div id="hudProgress" class="hud-steps" style="display:none;">
+              <div style="display:flex;justify-content:space-between;gap:8px;">
+                <span id="hudStepLabel">Stripping EXIF &amp; extracting 16 kHz audio…</span>
+                <span id="hudStepPct" style="color:var(--accent);font-weight:700;">18%</span>
+              </div>
+              <div class="hud-steps-bar"><div id="hudStepFill" class="hud-steps-fill"></div></div>
+            </div>
+            <div id="hudSubtitle" class="hud-subtitle" style="display:none;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="timeline-wrap">
+        <div id="timelineBar" class="timeline-bar" title="Click anywhere or click a highlighted bark burst to seek">
+          <div id="timelineHead" class="timeline-head" style="left:0%;"></div>
+        </div>
+        <div class="timeline-meta">
+          <span id="timeNow">0.00s</span>
+          <span id="burstLegend">Vocalization bursts highlight in blue — click any burst to jump</span>
+          <span id="timeDur">0.00s</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="detailPane">
+      <div class="card"><p class="subtitle">Select a seeded clip or upload a dog video/WAV clip to inspect acoustic DSP, DogFACS cues, calibrated confidence range, 7-language translations, and the B1–B7 gate verdict.</p></div>
+    </div>
   </section>
 </main>
 
 <script>
 let demoItems = [];
+let maxUploadMb = 50;
+let activePacket = null;
+let activeVerdict = null;
+let isAnalyzing = false;
+let isVideoMode = false;
+let objectUrl = null;
+let subLang = "en";
+let showOverlay = true;
+let analyzeTimer = null;
+let animFrameId = null;
+let audioCtx = null;
+let analyser = null;
+let audioConnected = new WeakSet();
+let freqData = null;
+
+const videoEl = document.getElementById("stageVideo");
+const audioEl = document.getElementById("stageAudio");
+const canvas = document.getElementById("hudCanvas");
+const ctx = canvas.getContext("2d");
+
+const ANALYSIS_STEPS = [
+  { pct: 18, label: "1/5 Stripping EXIF/GPS & extracting 16 kHz mono audio…" },
+  { pct: 38, label: "2/5 Running acoustic DSP (F0, intonation contour, HNR, SNR)…" },
+  { pct: 56, label: "3/5 Normalizing pitch & occlusion for breed, age & sex…" },
+  { pct: 78, label: "4/5 Inspecting DogFACS facial, ear, posture & tail cues…" },
+  { pct: 92, label: "5/5 Translating 7 languages & grading B1–B7 gate…" }
+];
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;" }[c]));
 }
 
+function activeMedia() {
+  return isVideoMode ? videoEl : audioEl;
+}
+
+function ensureAnalyser(mediaElem) {
+  try {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audioCtx = new AC();
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 128;
+      freqData = new Uint8Array(analyser.frequencyBinCount);
+    }
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    if (!audioConnected.has(mediaElem)) {
+      const src = audioCtx.createMediaElementSource(mediaElem);
+      src.connect(analyser);
+      analyser.connect(audioCtx.destination);
+      audioConnected.add(mediaElem);
+    }
+  } catch (_) {
+    // Graceful fallback to synthetic waveform visualization if browser blocks AudioContext
+  }
+}
+
+function resizeCanvas() {
+  const rect = canvas.parentElement.getBoundingClientRect();
+  if (rect.width > 0 && rect.height > 0) {
+    canvas.width = Math.round(rect.width * (window.devicePixelRatio || 1));
+    canvas.height = Math.round(rect.height * (window.devicePixelRatio || 1));
+  }
+}
+
+function getActiveBurstIndex(t) {
+  if (!activePacket || !activePacket.acoustics || !activePacket.acoustics.vocalization_windows) return -1;
+  const wins = activePacket.acoustics.vocalization_windows;
+  for (let i = 0; i < wins.length; i++) {
+    if (t >= wins[i][0] && t <= wins[i][1]) return i;
+  }
+  return -1;
+}
+
+function updateHudTelemetry() {
+  const m = activeMedia();
+  const t = m.currentTime || 0;
+  const dur = (m.duration && isFinite(m.duration)) ? m.duration : (activePacket ? activePacket.media.duration_sec : 0);
+  document.getElementById("timeNow").textContent = `${t.toFixed(2)}s`;
+  document.getElementById("timeDur").textContent = `${dur.toFixed(2)}s`;
+  const pct = dur > 0 ? Math.min(100, (t / dur) * 100) : 0;
+  document.getElementById("timelineHead").style.left = `${pct}%`;
+
+  const chipsEl = document.getElementById("hudChips");
+  const subEl = document.getElementById("hudSubtitle");
+
+  if (isAnalyzing) {
+    const breed = document.getElementById("breed").value || "Mixed";
+    const age = document.getElementById("ageStage").value;
+    chipsEl.innerHTML = `
+      <span class="hud-chip">SCANNING FRAME · ${t.toFixed(2)}s</span>
+      <span class="hud-chip">PROFILE: ${esc(breed)} (${esc(age)})</span>
+      <span class="hud-chip">TRACKING: EARS · EYES · MUZZLE · POSTURE · TAIL</span>
+    `;
+    subEl.style.display = "none";
+    return;
+  }
+
+  if (!activePacket) {
+    chipsEl.innerHTML = "";
+    subEl.style.display = "none";
+    return;
+  }
+
+  const burstIdx = getActiveBurstIndex(t);
+  const vis = activePacket.vision;
+  const ac = activePacket.acoustics;
+  const chips = [
+    burstIdx >= 0
+      ? `<span class="hud-chip active-burst">BARK BURST #${burstIdx + 1} · ${ac.f0_mean_hz}Hz (z=${ac.normalized_pitch_z >= 0 ? "+" : ""}${ac.normalized_pitch_z})</span>`
+      : `<span class="hud-chip">F0 ${ac.f0_mean_hz}Hz · ${esc(ac.intonation_contour)} · SNR ${ac.snr_db}dB</span>`,
+    `<span class="hud-chip ${vis.ears === "occluded" ? "occluded" : ""}">EARS: ${esc(vis.ears)}</span>`,
+    `<span class="hud-chip ${vis.eyes_brow === "occluded" ? "occluded" : ""}">EYES: ${esc(vis.eyes_brow)}</span>`,
+    `<span class="hud-chip ${vis.mouth_muzzle === "occluded" ? "occluded" : ""}">MOUTH: ${esc(vis.mouth_muzzle)}</span>`,
+    `<span class="hud-chip ${vis.posture === "occluded" ? "occluded" : ""}">POSTURE: ${esc(vis.posture)}</span>`,
+    `<span class="hud-chip ${vis.tail === "occluded" ? "occluded" : ""}">TAIL: ${esc(vis.tail)}</span>`
+  ];
+  chipsEl.innerHTML = chips.join("");
+
+  const tr = activePacket.translations[subLang] || activePacket.translations.en;
+  if (tr) {
+    subEl.style.display = "block";
+    subEl.innerHTML = `<small>${esc(tr.lang_name)} · ${esc(activePacket.primary_intent.replaceAll("_"," "))} · ${esc(tr.confidence_str)}</small>${esc(tr.translation)}`;
+  }
+}
+
+function drawOverlayFrame(ts) {
+  animFrameId = requestAnimationFrame(drawOverlayFrame);
+  if (!canvas.width || !canvas.height) resizeCanvas();
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const m = activeMedia();
+  updateHudTelemetry();
+
+  if (!showOverlay && isVideoMode) return;
+
+  const tSec = (ts || 0) / 1000;
+  const playing = !m.paused && !m.ended;
+  const burstActive = !isAnalyzing && getActiveBurstIndex(m.currentTime || 0) >= 0;
+
+  // For audio-only / seeded WAV clips, draw a crisp studio DSP backdrop.
+  if (!isVideoMode) {
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, "#0b111d");
+    grad.addColorStop(1, "#06080f");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle acoustic grid
+    ctx.strokeStyle = "rgba(91,184,255,0.08)";
+    ctx.lineWidth = 1;
+    for (let x = 0; x < w; x += Math.max(36, w / 16)) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+    for (let y = 0; y < h; y += Math.max(36, h / 9)) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+  }
+
+  // Animated scanning beam & canine ethology reticle while analyzing (or subtle reticle on active burst).
+  if (isAnalyzing) {
+    const scanY = ((tSec * 0.42) % 1) * h;
+    const beam = ctx.createLinearGradient(0, scanY - h * 0.08, 0, scanY + h * 0.02);
+    beam.addColorStop(0, "rgba(91,184,255,0)");
+    beam.addColorStop(1, "rgba(91,184,255,0.28)");
+    ctx.fillStyle = beam;
+    ctx.fillRect(0, scanY - h * 0.08, w, h * 0.10);
+
+    ctx.strokeStyle = "rgba(91,184,255,0.85)";
+    ctx.lineWidth = Math.max(1.5, w * 0.002);
+    ctx.beginPath(); ctx.moveTo(0, scanY); ctx.lineTo(w, scanY); ctx.stroke();
+
+    // Animated targeting brackets centered on canine face/body zone
+    const bx = w * 0.24, by = h * 0.16, bw = w * 0.52, bh = h * 0.62;
+    const corner = Math.min(w, h) * 0.06;
+    ctx.strokeStyle = "rgba(61,220,151,0.85)";
+    ctx.lineWidth = Math.max(2, w * 0.003);
+    const corners = [
+      [[bx, by + corner], [bx, by], [bx + corner, by]],
+      [[bx + bw - corner, by], [bx + bw, by], [bx + bw, by + corner]],
+      [[bx, by + bh - corner], [bx, by + bh], [bx + corner, by + bh]],
+      [[bx + bw - corner, by + bh], [bx + bw, by + bh], [bx + bw, by + bh - corner]]
+    ];
+    corners.forEach(pts => {
+      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); ctx.lineTo(pts[1][0], pts[1][1]); ctx.lineTo(pts[2][0], pts[2][1]); ctx.stroke();
+    });
+
+    // Pulsing DogFACS landmark probe nodes (ears, brow, muzzle, chest/posture)
+    const nodes = [
+      [w * 0.40, h * 0.30, "EARS"],
+      [w * 0.60, h * 0.30, "BROW"],
+      [w * 0.50, h * 0.48, "MUZZLE"],
+      [w * 0.50, h * 0.66, "POSTURE"]
+    ];
+    nodes.forEach(([nx, ny, lbl], idx) => {
+      const r = (4 + 3 * Math.sin(tSec * 5 + idx)) * (window.devicePixelRatio || 1);
+      ctx.beginPath();
+      ctx.arc(nx, ny, r, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(91,184,255,0.9)";
+      ctx.stroke();
+      ctx.fillStyle = "rgba(233,238,247,0.85)";
+      ctx.font = `${Math.max(10, Math.round(w * 0.013))}px ui-monospace, monospace`;
+      ctx.fillText(lbl, nx + r + 5, ny + 4);
+    });
+  } else if (burstActive) {
+    // Subtle green highlight frame when playback hits a detected bark burst
+    ctx.strokeStyle = "rgba(61,220,151,0.65)";
+    ctx.lineWidth = Math.max(3, w * 0.004);
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+  }
+
+  // Live audio frequency bars along lower zone (real Web Audio AnalyserNode when available)
+  const bars = 40;
+  const barAreaW = w * 0.72;
+  const startX = (w - barAreaW) / 2;
+  const baseY = h * (isVideoMode ? 0.80 : 0.62);
+  const maxBarH = h * (isVideoMode ? 0.14 : 0.28);
+  let hasRealAudio = false;
+  if (analyser && freqData && playing) {
+    analyser.getByteFrequencyData(freqData);
+    for (let i = 0; i < freqData.length; i++) {
+      if (freqData[i] > 2) { hasRealAudio = true; break; }
+    }
+  }
+  const gap = barAreaW / bars;
+  for (let i = 0; i < bars; i++) {
+    let mag = 0.06;
+    if (hasRealAudio) {
+      mag = Math.max(0.06, freqData[Math.min(freqData.length - 1, Math.floor(i * 1.2))] / 255);
+    } else if (isAnalyzing || playing) {
+      const wave = Math.abs(Math.sin(tSec * 6.5 + i * 0.35) * Math.cos(tSec * 2.1 - i * 0.18));
+      mag = (isAnalyzing || burstActive) ? (0.18 + 0.75 * wave) : (0.08 + 0.25 * wave);
+    }
+    const bh = mag * maxBarH;
+    ctx.fillStyle = burstActive ? "rgba(61,220,151,0.78)" : (isAnalyzing ? "rgba(91,184,255,0.78)" : "rgba(91,184,255,0.45)");
+    ctx.fillRect(startX + i * gap, baseY - bh / 2, Math.max(2, gap * 0.58), bh);
+  }
+}
+
+function renderTimeline(packet) {
+  const bar = document.getElementById("timelineBar");
+  bar.querySelectorAll(".timeline-burst").forEach(n => n.remove());
+  const dur = packet && packet.media ? packet.media.duration_sec : 0;
+  const wins = (packet && packet.acoustics && packet.acoustics.vocalization_windows) || [];
+  if (dur > 0 && wins.length) {
+    wins.forEach((w, idx) => {
+      const left = Math.max(0, Math.min(100, (w[0] / dur) * 100));
+      const width = Math.max(2, Math.min(100 - left, ((w[1] - w[0]) / dur) * 100));
+      const el = document.createElement("div");
+      el.className = "timeline-burst";
+      el.style.left = `${left}%`;
+      el.style.width = `${width}%`;
+      el.title = `Bark burst #${idx + 1}: ${w[0]}s – ${w[1]}s (click to play)`;
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const m = activeMedia();
+        ensureAnalyser(m);
+        m.currentTime = w[0];
+        m.play().catch(() => {});
+        syncPlayButtons();
+      });
+      bar.appendChild(el);
+    });
+    document.getElementById("burstLegend").textContent = `${wins.length} vocalization burst(s) detected — click any blue segment to jump`;
+  } else {
+    document.getElementById("burstLegend").textContent = "Vocalization bursts will appear on this timeline";
+  }
+}
+
+function syncPlayButtons() {
+  const m = activeMedia();
+  document.getElementById("playPauseBtn").textContent = m.paused ? "Play" : "Pause";
+  document.getElementById("muteBtn").textContent = m.muted ? "Unmute" : "Mute";
+}
+
+function setAnalyzingState(active) {
+  isAnalyzing = active;
+  const statusEl = document.getElementById("hudStatus");
+  const progEl = document.getElementById("hudProgress");
+  const btn = document.getElementById("submitBtn");
+  btn.disabled = active;
+  btn.textContent = active ? "Analyzing Video + Running B1–B7 Gate…" : "Analyze Video & Run B1–B7 Gate";
+
+  if (analyzeTimer) { clearInterval(analyzeTimer); analyzeTimer = null; }
+
+  if (active) {
+    statusEl.innerHTML = `<span class="pulse-dot"></span><span>ANALYZING LIVE</span>`;
+    progEl.style.display = "block";
+    let stepIdx = 0;
+    const applyStep = () => {
+      const s = ANALYSIS_STEPS[Math.min(stepIdx, ANALYSIS_STEPS.length - 1)];
+      document.getElementById("hudStepLabel").textContent = s.label;
+      document.getElementById("hudStepPct").textContent = `${s.pct}%`;
+      document.getElementById("hudStepFill").style.width = `${s.pct}%`;
+    };
+    applyStep();
+    analyzeTimer = setInterval(() => {
+      if (stepIdx < ANALYSIS_STEPS.length - 1) { stepIdx++; applyStep(); }
+    }, 650);
+
+    // Automatically loop & play the dog video right while the AI is analyzing it!
+    const m = activeMedia();
+    m.loop = true;
+    m.muted = true;
+    m.currentTime = 0;
+    m.play().catch(() => {});
+    syncPlayButtons();
+  } else {
+    progEl.style.display = "none";
+    const m = activeMedia();
+    m.loop = false;
+    if (activeVerdict) {
+      statusEl.innerHTML = activeVerdict.passed
+        ? `<span class="pulse-dot pass"></span><span>GATE PASS (7/7)</span>`
+        : `<span class="pulse-dot" style="background:var(--fail);animation:none;"></span><span>REFUSED (${esc(activeVerdict.failed_rules.join(","))})</span>`;
+    }
+    syncPlayButtons();
+  }
+}
+
+function loadLocalFilePreview(file) {
+  if (objectUrl) URL.revokeObjectURL(objectUrl);
+  objectUrl = URL.createObjectURL(file);
+  const ext = file.name.toLowerCase();
+  isVideoMode = !ext.endsWith(".wav");
+
+  videoEl.pause(); audioEl.pause();
+  if (isVideoMode) {
+    videoEl.style.display = "block";
+    videoEl.src = objectUrl;
+    videoEl.load();
+  } else {
+    videoEl.style.display = "none";
+    audioEl.src = objectUrl;
+    audioEl.load();
+  }
+  document.getElementById("chosenFile").textContent = `${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
+  document.getElementById("stageTitle").textContent = file.name;
+  document.getElementById("stageSub").textContent = isVideoMode
+    ? "Ready — video will play continuously with live AI scanning HUD during analysis"
+    : "Audio clip loaded — waveform visualizer ready";
+  activePacket = null;
+  activeVerdict = null;
+  renderTimeline(null);
+  syncPlayButtons();
+}
+
+function loadSeededClip(item) {
+  videoEl.pause(); audioEl.pause();
+  videoEl.style.display = "none";
+  isVideoMode = false;
+  audioEl.src = `/api/media/${encodeURIComponent(item.slug)}.wav`;
+  audioEl.load();
+  document.getElementById("stageTitle").textContent = `${item.packet.dog_profile.breed} — ${item.packet.primary_intent.replaceAll("_", " ")}`;
+  document.getElementById("stageSub").textContent = `Seeded synthetic 16 kHz WAV clip (${item.slug}.wav) · click Play or click any blue bark burst below`;
+  renderResult(item.packet, item.verdict);
+  syncPlayButtons();
+}
+
 function renderResult(packet, verdict) {
+  activePacket = packet;
+  activeVerdict = verdict;
+  renderTimeline(packet);
+  setAnalyzingState(false);
+
   const c = packet.confidence;
   const ac = packet.acoustics;
   const vis = packet.vision;
@@ -127,7 +604,7 @@ function renderResult(packet, verdict) {
     : "";
 
   const langCards = Object.values(packet.translations).map(tr => `
-    <div class="lang-card">
+    <div class="lang-card ${tr.lang_code === subLang ? "selected" : ""}" data-lang="${esc(tr.lang_code)}" title="Click to display this language in the video subtitle overlay">
       <div class="lang-hdr"><span>${esc(tr.lang_name)} (${esc(tr.lang_code)})</span><span>${esc(tr.confidence_str)}</span></div>
       <p class="tr-text">${esc(tr.translation)}</p>
       ${tr.welfare_note ? `<div class="w-note">${esc(tr.welfare_note)}</div>` : ""}
@@ -167,7 +644,7 @@ function renderResult(packet, verdict) {
     ${welfareHtml}
 
     <div class="card">
-      <h2>7-Language Translations</h2>
+      <h2>7-Language Translations (click any card to switch video subtitle overlay)</h2>
       <div class="lang-grid">${langCards}</div>
     </div>
 
@@ -192,14 +669,139 @@ function renderResult(packet, verdict) {
       ${rulesHtml}
     </div>
   `;
+
+  document.querySelectorAll(".lang-card").forEach(card => {
+    card.addEventListener("click", () => {
+      subLang = card.dataset.lang;
+      document.getElementById("subLangSelect").value = subLang;
+      document.querySelectorAll(".lang-card").forEach(c => c.classList.toggle("selected", c.dataset.lang === subLang));
+    });
+  });
 }
 
+// Drag-and-drop wiring
+const dropzone = document.getElementById("dropzone");
+const fileInput = document.getElementById("mediaFile");
+dropzone.addEventListener("click", () => fileInput.click());
+dropzone.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
+["dragenter", "dragover"].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.add("dragover"); }));
+["dragleave", "drop"].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.remove("dragover"); }));
+dropzone.addEventListener("drop", e => {
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) {
+    const dt = new DataTransfer();
+    dt.items.add(f);
+    fileInput.files = dt.files;
+    loadLocalFilePreview(f);
+  }
+});
+fileInput.addEventListener("change", () => {
+  if (fileInput.files[0]) loadLocalFilePreview(fileInput.files[0]);
+});
+
+// Stage playback controls
+document.getElementById("playPauseBtn").addEventListener("click", () => {
+  const m = activeMedia();
+  ensureAnalyser(m);
+  if (m.paused) m.play().catch(() => {});
+  else m.pause();
+  syncPlayButtons();
+});
+document.getElementById("muteBtn").addEventListener("click", () => {
+  const m = activeMedia();
+  m.muted = !m.muted;
+  if (!m.muted) ensureAnalyser(m);
+  syncPlayButtons();
+});
+document.getElementById("overlayToggleBtn").addEventListener("click", (e) => {
+  showOverlay = !showOverlay;
+  document.getElementById("hudLayer").classList.toggle("hidden", !showOverlay);
+  e.target.classList.toggle("active", showOverlay);
+  e.target.textContent = showOverlay ? "HUD Overlay: On" : "HUD Overlay: Off";
+});
+document.getElementById("subLangSelect").addEventListener("change", (e) => {
+  subLang = e.target.value;
+  document.querySelectorAll(".lang-card").forEach(c => c.classList.toggle("selected", c.dataset.lang === subLang));
+});
+document.getElementById("timelineBar").addEventListener("click", (e) => {
+  const rect = e.currentTarget.getBoundingClientRect();
+  const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  const m = activeMedia();
+  const dur = (m.duration && isFinite(m.duration)) ? m.duration : (activePacket ? activePacket.media.duration_sec : 0);
+  if (dur > 0) {
+    ensureAnalyser(m);
+    m.currentTime = frac * dur;
+    m.play().catch(() => {});
+    syncPlayButtons();
+  }
+});
+[videoEl, audioEl].forEach(el => {
+  el.addEventListener("play", syncPlayButtons);
+  el.addEventListener("pause", syncPlayButtons);
+  el.addEventListener("ended", syncPlayButtons);
+});
+
+document.getElementById("uploadForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const errEl = document.getElementById("uploadErr");
+  errEl.textContent = "";
+  const file = fileInput.files[0];
+  if (!file) {
+    errEl.textContent = "Drop or choose a dog video (.mp4/.mov/.webm) or .wav clip first.";
+    return;
+  }
+  if (file.size > maxUploadMb * 1024 * 1024) {
+    errEl.textContent = `File exceeds the ${maxUploadMb} MB server limit.`;
+    return;
+  }
+
+  setAnalyzingState(true);
+  try {
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    const payload = {
+      filename: file.name,
+      media_base64: btoa(bin),
+      breed: document.getElementById("breed").value,
+      size_class: document.getElementById("sizeClass").value,
+      age_stage: document.getElementById("ageStage").value,
+      sex: document.getElementById("sex").value,
+      neuter_status: document.getElementById("neuter").value,
+    };
+    const res = await fetch("/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setAnalyzingState(false);
+      errEl.textContent = data.error || "Analysis failed";
+      return;
+    }
+    renderResult(data.packet, data.verdict);
+  } catch (err) {
+    setAnalyzingState(false);
+    errEl.textContent = String(err);
+  }
+});
+
 async function init() {
+  resizeCanvas();
+  window.addEventListener("resize", resizeCanvas);
+  if (!animFrameId) animFrameId = requestAnimationFrame(drawOverlayFrame);
+
   const [cfgRes, brRes, demoRes] = await Promise.all([
     fetch("/api/config").then(r => r.json()),
     fetch("/api/breeds").then(r => r.json()),
     fetch("/api/demo").then(r => r.json()),
   ]);
+  maxUploadMb = cfgRes.max_upload_mb || 50;
   document.getElementById("cfgBadge").textContent = `provider: ${cfgRes.provider} · translator: ${cfgRes.translator}`;
   document.getElementById("breedList").innerHTML = brRes.breeds.map(b => `<option value="${esc(b)}">`).join("");
   demoItems = demoRes.items || [];
@@ -214,44 +816,11 @@ async function init() {
     btn.addEventListener("click", () => {
       listEl.querySelectorAll(".clip-btn").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
-      const item = demoItems[Number(btn.dataset.idx)];
-      renderResult(item.packet, item.verdict);
+      loadSeededClip(demoItems[Number(btn.dataset.idx)]);
     });
   });
-  if (demoItems.length) renderResult(demoItems[0].packet, demoItems[0].verdict);
+  if (demoItems.length) loadSeededClip(demoItems[0]);
 }
-
-document.getElementById("uploadForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const errEl = document.getElementById("uploadErr");
-  errEl.textContent = "";
-  const file = document.getElementById("mediaFile").files[0];
-  if (!file) return;
-  const buf = await file.arrayBuffer();
-  const bytes = new Uint8Array(buf);
-  let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  const payload = {
-    filename: file.name,
-    media_base64: btoa(bin),
-    breed: document.getElementById("breed").value,
-    size_class: document.getElementById("sizeClass").value,
-    age_stage: document.getElementById("ageStage").value,
-    sex: document.getElementById("sex").value,
-    neuter_status: document.getElementById("neuter").value,
-  };
-  const res = await fetch("/api/analyze", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    errEl.textContent = data.error || "Analysis failed";
-    return;
-  }
-  renderResult(data.packet, data.verdict);
-});
 
 init();
 </script>
