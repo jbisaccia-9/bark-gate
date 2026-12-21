@@ -280,8 +280,6 @@ def _build_evidence_citations(
     ):
         if val != "occluded":
             cites.append(f"vision.{ch_name}={val}")
-    if ac.excluded_voice_bursts:
-        cites.append(f"acoustic.excluded_voice_bursts={ac.excluded_voice_bursts} (human-voice-like, not scored)")
     if vis.occluded_channels:
         cites.append(f"vision.occluded={','.join(vis.occluded_channels)}")
     return cites

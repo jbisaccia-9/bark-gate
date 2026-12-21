@@ -20,16 +20,6 @@ from .dog_profile import normalize_pitch_z
 from .models import AcousticFeatures, DogProfile
 
 
-# Human-voice filter (see analyze_wav). Adult speech sits ~85-255 Hz; laughter
-# a little higher. A burst is only treated as a person if it is also below
-# half of the dog's expected pitch, and harmonic like voiced speech.
-HUMAN_VOICE_MAX_HZ = 300.0
-HUMAN_VOICE_BASELINE_RATIO = 0.5
-# 3 dB, not lower: at 0 dB a small dog's rough growl (~200 Hz) would be thrown out
-# as "voice", and hiding a warning growl is worse than keeping some speech.
-HUMAN_VOICE_MIN_HNR_DB = 3.0
-
-
 def _read_mono_wav(wav_path: Path) -> tuple[list[float], int]:
     with wave.open(str(wav_path), "rb") as wf:
         channels = wf.getnchannels()
@@ -180,6 +170,11 @@ def analyze_wav(wav_path: Path, profile: DogProfile) -> AcousticFeatures:
         else:
             merged.append((st, en))
 
+    windows_sec = [
+        [round(starts[st] / sr, 3), round((starts[min(en, len(starts) - 1)] + frame_len) / sr, 3)]
+        for st, en in merged
+    ]
+
     # SNR & clipping ratio
     active_rms = [r for r, f in zip(rms_values, active) if f]
     quiet_rms = [r for r, f in zip(rms_values, active) if not f]
@@ -190,61 +185,27 @@ def analyze_wav(wav_path: Path, profile: DogProfile) -> AcousticFeatures:
         sum(1 for x in samples if abs(x) >= 0.985) / max(len(samples), 1), 4
     )
 
-    # Pitch, HNR and zero-crossing rate per burst, measured before deciding
-    # which bursts are the dog's.
-    per_burst: list[tuple[int, int, list[float], list[float], list[float]]] = []
+    # Pitch, intonation contour, HNR, and roughness across active vocalization windows.
+    all_f0s: list[float] = []
+    all_hnrs: list[float] = []
+    contour_slopes: list[float] = []
+    zcr_vals: list[float] = []
+
     for st, en in merged:
         seg_f0s: list[float] = []
-        seg_hnrs: list[float] = []
-        seg_zcr: list[float] = []
         for fi in range(st, en):
             s0 = starts[fi]
             chunk = samples[s0 : s0 + frame_len]
             f0, hnr = _estimate_frame_f0_and_hnr(chunk, sr)
             if f0 is not None:
                 seg_f0s.append(f0)
-                seg_hnrs.append(hnr)
+                all_f0s.append(f0)
+                all_hnrs.append(hnr)
             # Zero-crossing rate correlates with spectral harshness/rasp.
-            seg_zcr.append(
-                sum(1 for a, b in zip(chunk, chunk[1:]) if (a >= 0) != (b >= 0)) / max(len(chunk) - 1, 1)
-            )
-        per_burst.append((st, en, seg_f0s, seg_hnrs, seg_zcr))
-
-    # Human-voice filter: drop bursts that sound like a person talking or
-    # laughing near the dog (owners often do). A burst is set aside only when
-    # it is harmonic like speech AND its pitch is in the human speaking range
-    # AND far below what THIS dog can produce. Small dogs and puppies can't
-    # bark at 150-250 Hz, so a man's voice in a pug-puppy clip is easy to tell
-    # apart. A large dog barks in that same range, so for large dogs the filter
-    # rarely fires - it can't tell a voice from a bark there, and doesn't try.
-    # Noisy bursts (growls, HNR below the threshold) are always kept.
-    voice_ceiling = min(HUMAN_VOICE_MAX_HZ, HUMAN_VOICE_BASELINE_RATIO * profile.baseline_f0_hz)
-    kept = []
-    excluded_voice = 0
-    for burst in per_burst:
-        _, _, seg_f0s, seg_hnrs, _ = burst
-        if len(seg_f0s) >= 3:
-            median_f0 = sorted(seg_f0s)[len(seg_f0s) // 2]
-            mean_hnr = sum(seg_hnrs) / len(seg_hnrs)
-            if median_f0 < voice_ceiling and mean_hnr >= HUMAN_VOICE_MIN_HNR_DB:
-                excluded_voice += 1
-                continue
-        kept.append(burst)
-
-    windows_sec = [
-        [round(starts[st] / sr, 3), round((starts[min(en, len(starts) - 1)] + frame_len) / sr, 3)]
-        for st, en, *_ in kept
-    ]
-
-    # Pitch, intonation contour, HNR, and roughness across the dog's bursts.
-    all_f0s: list[float] = []
-    all_hnrs: list[float] = []
-    contour_slopes: list[float] = []
-    zcr_vals: list[float] = []
-    for _, _, seg_f0s, seg_hnrs, seg_zcr in kept:
-        all_f0s.extend(seg_f0s)
-        all_hnrs.extend(seg_hnrs)
-        zcr_vals.extend(seg_zcr)
+            zc = sum(
+                1 for a, b in zip(chunk, chunk[1:]) if (a >= 0) != (b >= 0)
+            ) / max(len(chunk) - 1, 1)
+            zcr_vals.append(zc)
         if len(seg_f0s) >= 3:
             third = max(1, len(seg_f0s) // 3)
             head_f0 = sum(seg_f0s[:third]) / third
@@ -308,5 +269,4 @@ def analyze_wav(wav_path: Path, profile: DogProfile) -> AcousticFeatures:
         baseline_f0_hz=profile.baseline_f0_hz,
         normalized_pitch_z=pitch_z,
         normalization_applied=True,
-        excluded_voice_bursts=excluded_voice,
     )

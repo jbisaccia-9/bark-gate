@@ -426,73 +426,15 @@ def test_high_toy_breed_bark_pitch_is_still_measured():
         assert hnr > 10.0  # a pure tone is highly harmonic
 
 
-def _write_wav(path, samples, sr=16000):
-    # Stdlib `wave` writes 16-bit mono PCM; struct packs each float as a little-endian int16.
-    import struct
-    import wave
-
-    with wave.open(str(path), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sr)
-        w.writeframes(b"".join(struct.pack("<h", int(max(-1.0, min(1.0, s)) * 32000)) for s in samples))
-    return path
-
-
-def _harmonic(freq_hz, sec, sr=16000, amp=0.5):
-    # Fundamental plus two weaker harmonics - voiced speech and tonal yips both look like this.
-    import math
-
-    n = int(sr * sec)
-    return [
-        amp * (math.sin(2 * math.pi * freq_hz * i / sr) + 0.5 * math.sin(4 * math.pi * freq_hz * i / sr)
-               + 0.25 * math.sin(6 * math.pi * freq_hz * i / sr)) / 1.75
-        for i in range(n)
-    ]
-
-
-def _mix_voice_and_puppy(tmp_path):
-    import random
-
-    rng = random.Random(7)
-    sr = 16000
-    gap = [rng.gauss(0, 0.002) for _ in range(int(sr * 0.35))]
-    out = list(gap)
-    # 3 puppy yips at 750 Hz, 2 owner-voice phrases at 150 Hz (half a second each).
-    for chunk in (_harmonic(750, 0.2), _harmonic(150, 0.5), _harmonic(760, 0.2), _harmonic(145, 0.5), _harmonic(740, 0.2)):
-        out += chunk + gap
-    return _write_wav(tmp_path / "mix.wav", out)
-
-
-def test_human_voice_is_set_aside_for_a_puppy(tmp_path: Path):
-    # Owner talking over a pug puppy (baseline ~700 Hz): 150 Hz harmonic phrases are a person.
-    wav = _mix_voice_and_puppy(tmp_path)
-    pup = resolve_dog_profile("pug", age_stage="puppy")
-    ac = analyze_wav(wav, pup)
-    assert ac.excluded_voice_bursts == 2
-    assert ac.bark_count == 3
-    assert 650.0 <= ac.f0_mean_hz <= 850.0  # the voice no longer drags the pitch down
-
-
-def test_large_dog_low_bark_is_not_mistaken_for_a_voice(tmp_path: Path):
-    # A big dog barks in the human speaking range; the filter must leave it alone.
-    out = []
-    for _ in range(3):
-        out += _harmonic(220, 0.25) + [0.0] * 4800
-    wav = _write_wav(tmp_path / "big.wav", [0.0] * 4800 + out)
-    gsd = resolve_dog_profile("German Shepherd", age_stage="adult", sex="male")
-    ac = analyze_wav(wav, gsd)
-    assert ac.excluded_voice_bursts == 0
-    assert ac.bark_count == 3
-
-
-def test_small_dog_rough_growl_is_kept(tmp_path: Path):
-    # Growls are low but noisy (low HNR) - they are never treated as a person talking.
+def test_low_hound_bay_counts_as_barks(tmp_path: Path):
+    # Regression: a beagle bays at ~125-175 Hz, far below its ~510 Hz profile
+    # pitch. A (since removed) human-voice filter threw these out as "a person
+    # talking" and refused a real recording on B1. Low, clean bays are the dog.
     wav = synthesize_canine_wav(
-        tmp_path / "growl.wav", f0_start_hz=200.0, f0_end_hz=180.0, bark_count=3,
-        bark_duration_sec=0.5, roughness=0.8, snr_db=20.0,
+        tmp_path / "bay.wav", f0_start_hz=170.0, f0_end_hz=130.0, bark_count=3,
+        bark_duration_sec=0.45, inter_bark_gap_sec=0.6, roughness=0.15, snr_db=22.0,
     )
-    pup = resolve_dog_profile("pug", age_stage="puppy")
-    ac = analyze_wav(wav, pup)
-    assert ac.excluded_voice_bursts == 0
+    beagle = resolve_dog_profile("beagle", age_stage="adult")
+    ac = analyze_wav(wav, beagle)
     assert ac.bark_count == 3
+    assert ac.f0_mean_hz < 250.0
