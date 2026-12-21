@@ -15,8 +15,10 @@ What it does, per clip:
 
 Every clip has a split. "tuning" clips were looked at while fixing the scorer,
 so their numbers are in-sample. "heldout" clips were labelled and committed
-BEFORE any provider ran on them, and nothing is tuned on them afterwards - they
-are the honest numbers. The report keeps the two apart.
+before their first run, but later fixes were made after seeing them, so they
+are no longer clean. "heldout2" clips were labelled and committed BEFORE any
+provider ran on them and are the current honest numbers. The report keeps the
+splits apart.
 
 It writes evals/RESULTS_known_answers.md (generated - don't hand-edit).
 Live providers cost money and are non-deterministic, so this is NOT run in CI.
@@ -108,7 +110,7 @@ def main() -> int:
     ap.add_argument("--anthropic-model")
     ap.add_argument("--openai-model")
     ap.add_argument("--only", help="comma list of clip ids to run")
-    ap.add_argument("--split", choices=("all", "tuning", "heldout"), default="all")
+    ap.add_argument("--split", choices=("all", "tuning", "heldout", "heldout2"), default="all")
     args = ap.parse_args()
 
     for flag, var in (("gemini_model", "BARKGATE_GEMINI_MODEL"), ("anthropic_model", "BARKGATE_ANTHROPIC_MODEL"), ("openai_model", "BARKGATE_OPENAI_MODEL")):
@@ -192,14 +194,15 @@ def _write_report(rows: list[dict], providers: list[str], args, clips: list[dict
         "",
         "## Summary (scored clips only)",
         "",
-        "`tuning` = in-sample (the scorer was fixed while looking at these). `heldout` = labelled and",
-        "committed before any run, never tuned on - read this row first.",
+        "`tuning` = in-sample (the scorer was fixed while looking at these). `heldout` = labelled before",
+        "its first run, but later fixes were made after seeing it, so it is no longer clean. `heldout2` =",
+        "labelled and committed before any run, never tuned on - read this row first.",
         "",
         "| provider | split | correct runs | provider failures | clips fully consistent |",
         "|---|---|---|---|---|",
     ]
     for prov in dict.fromkeys(r["provider"] for r in rows):
-        for split in ("heldout", "tuning"):
+        for split in ("heldout2", "heldout", "tuning"):
             scored = [r for r in rows if r["provider"] == prov and r["scored"] and r["split"] == split]
             if not scored:
                 continue

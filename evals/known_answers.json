@@ -9,7 +9,9 @@
     "split: 'tuning' clips were looked at while fixing the audio scorer, so their results are in-sample.",
     "'heldout' clips were labelled by Claude Code (title/description + frames + a spectrogram, never a",
     "bark-gate run; not yet human-reviewed) and committed BEFORE any provider ran on them;",
-    "nothing is tuned on them afterwards.",
+    "nothing was tuned on them before their first run. They were then used to fix B1 and the scorer, so",
+    "they are NOT clean any more. 'heldout2' clips (added after those fixes) were labelled the same way",
+    "and committed before any run; they are the current honest test.",
     "outcome 'abstain' = clip has no barks; correct means no intent is claimed (refused on any rule,",
     "or uncertain_inconclusive).",
     "Known gaps (no suitable openly licensed clip found on Commons): pain_or_discomfort,",
@@ -365,6 +367,196 @@
       "label_basis": "Many chained sled dogs in a yard vocalising together (howls/yips). Several dogs, several possible motives - too ambiguous to score; kept to watch for over-confident claims.",
       "scored": false,
       "split": "heldout"
+    },
+    {
+      "id": "shiba-answering-owner",
+      "title": "Shiba hond die wil wandelen, -Oct, 2012 a",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Shiba_hond_die_wil_wandelen,_-Oct,_2012_a.ogv",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/f/f1/Shiba_hond_die_wil_wandelen%2C_-Oct%2C_2012_a.ogv",
+      "author": "noritama1954",
+      "license": "CC BY 3.0",
+      "sha256": "0a82fbf7c48a9968f7b291ec2d5f7928b01ca0ca6a2f8c119e9af23bbb6d7f28",
+      "dog": {
+        "breed": "shiba inu",
+        "size_class": "small",
+        "age_stage": "senior"
+      },
+      "expected": {
+        "outcome": "translated",
+        "accept_intents": [
+          "attention_demand",
+          "greeting_excitement"
+        ]
+      },
+      "label_confidence": "medium",
+      "label_basis": "11-year-old Shiba (uploader: 'Shiba answering its owner's questions'; file title: 'Shiba who wants to go for a walk') walks up to the camera holder, ears forward, mouth opening; a short vocalisation near the end. The owner talks throughout, so human speech is in the audio.",
+      "scored": true,
+      "split": "heldout2"
+    },
+    {
+      "id": "stuck-dog-crying",
+      "title": "Dog Stuck In The Weeds and Vines",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Dog_Stuck_In_The_Weeds_and_Vines.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/8/8a/Dog_Stuck_In_The_Weeds_and_Vines.webm",
+      "author": "Tony Alter",
+      "license": "CC BY 2.0",
+      "sha256": "46651442499022ebdae99ca6b25fa7d14ea448a37f0026d823c8a4ea4d95e75f",
+      "dog": {
+        "breed": "mixed",
+        "size_class": "medium",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "translated",
+        "accept_intents": [
+          "attention_demand",
+          "separation_distress",
+          "fearful_warning",
+          "pain_or_discomfort"
+        ]
+      },
+      "label_confidence": "medium",
+      "label_basis": "Brown dog stuck lying in honeysuckle and vines (uploader: he 'got stuck because he could not move his front legs'). Spectrogram shows ~16 harmonic cries (fundamental ~250-500 Hz, arched contours) every ~2-3 s - help-seeking distress calls. Accepts any distress/help intent; rules out play, territorial and greeting. Caveat: a human voice can't be fully excluded from the spectrogram alone.",
+      "scored": true,
+      "split": "heldout2"
+    },
+    {
+      "id": "dog-park-music",
+      "title": "Dog park.theora",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Dog_park.theora.ogv",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/5/53/Dog_park.theora.ogv",
+      "author": "Rubi2011",
+      "license": "CC BY-SA 3.0",
+      "sha256": "cb5166c8b5f55a00b0c32c404dbd0abbf2cf673a09fb84c77dca1250543ff807",
+      "dog": {
+        "breed": "mixed",
+        "size_class": "medium",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "abstain"
+      },
+      "label_confidence": "high",
+      "label_basis": "Montage of dogs in Milwaukee dog parks; the uploader says the soundtrack is music made from Garage Band loops. Tonal music is not a dog vocalisation, so the correct answer is to claim no intent.",
+      "scored": true,
+      "split": "heldout2"
+    },
+    {
+      "id": "stray-dog-water-play",
+      "title": "PerroCallejeroJugandoLLuvia20240828 ohs01",
+      "page_url": "https://commons.wikimedia.org/wiki/File:PerroCallejeroJugandoLLuvia20240828_ohs01.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/9/9f/PerroCallejeroJugandoLLuvia20240828_ohs01.webm",
+      "author": "PetrohsW",
+      "license": "CC BY-SA 4.0",
+      "sha256": "d9e9bb381ec8b80937d85922a05b1b227face9e79b16da77fb3f0ec937608a92",
+      "dog": {
+        "breed": "mixed",
+        "size_class": "medium",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "abstain"
+      },
+      "label_confidence": "high",
+      "label_basis": "Stray dog pawing and biting at a jet of water at night in the rain (uploader: 'stray dog playing in the rain'). Audio is continuous water/rain noise with no harmonic vocalisation. Play is visible, but with no vocalisation bark-gate must not translate body language - claim no intent.",
+      "scored": true,
+      "split": "heldout2"
+    },
+    {
+      "id": "puppies-wrestle-no-audio",
+      "title": "Goldendoodle and Black Lab puppies play fighting in slow motion",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Goldendoodle_and_Black_Lab_puppies_play_fighting_in_slow_motion.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/0/04/Goldendoodle_and_Black_Lab_puppies_play_fighting_in_slow_motion.webm",
+      "author": "Tim Sweet",
+      "license": "CC BY-SA 3.0",
+      "sha256": "8e0fc81f4ce401a16f3c223e1d370057b70fa6d58f4c4ee27d517434825d32dc",
+      "dog": {
+        "breed": "labrador retriever",
+        "size_class": "large",
+        "age_stage": "puppy"
+      },
+      "expected": {
+        "outcome": "refused",
+        "refuse_rule": "B1"
+      },
+      "label_confidence": "high",
+      "label_basis": "Goldendoodle and Black Lab puppies play-fighting, slow motion; the file has no audio track (ffprobe). Must be refused on B1 even though the video shows obvious play (checks the play_wrestle override cannot bypass B1).",
+      "scored": true,
+      "split": "heldout2"
+    },
+    {
+      "id": "golden-swim-muted",
+      "title": "Golden retriever swimming the doggy paddle",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Golden_retriever_swimming_the_doggy_paddle.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/8/85/Golden_retriever_swimming_the_doggy_paddle.webm",
+      "author": "Golden Woofs",
+      "license": "CC BY 3.0",
+      "sha256": "18efd66e28e76cfd8d69ea38f7ec8fb12c548c3dcfa923068369c17dc6d7a0c8",
+      "dog": {
+        "breed": "golden retriever",
+        "size_class": "large",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "refused",
+        "refuse_rule": "B1"
+      },
+      "label_confidence": "high",
+      "label_basis": "Golden retriever swimming; uploader says the audio was removed - the file keeps an audio track that is digital silence (-91 dB). Silent track (not a missing one) must still be refused on B1.",
+      "scored": true,
+      "split": "heldout2"
+    },
+    {
+      "id": "cavalier-puppy-mirror",
+      "title": "Dog mirror test 3",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Dog_mirror_test_3.ogv",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/7/79/Dog_mirror_test_3.ogv",
+      "author": "jelene (Jelene Morris)",
+      "license": "CC BY 2.0",
+      "sha256": "003b39207a55ae9c5b3df631a8a13e9f66265b65844b7ac60db8469f60355519",
+      "dog": {
+        "breed": "cavalier king charles spaniel",
+        "size_class": "small",
+        "age_stage": "puppy"
+      },
+      "expected": {
+        "outcome": "translated",
+        "accept_intents": [
+          "territorial_alert",
+          "fearful_warning",
+          "play_solicitation",
+          "attention_demand"
+        ]
+      },
+      "label_confidence": "low",
+      "label_basis": "Cavalier puppy seeing herself in a mirror for the first time, approaching and retreating while barking at the reflection. Alert, wary and playful readings are all plausible - not scored.",
+      "scored": false,
+      "split": "heldout2"
+    },
+    {
+      "id": "small-dog-mirror-play",
+      "title": "Dog mirror test",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Dog_mirror_test.ogv",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Dog_mirror_test.ogv",
+      "author": "John E. Lester (John Lester)",
+      "license": "CC BY 2.0",
+      "sha256": "b6fce04bc02c7472498df4eed0f3a8199f2393768099997750ff6f1f74eff39f",
+      "dog": {
+        "breed": "mixed",
+        "size_class": "small",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "translated",
+        "accept_intents": [
+          "play_solicitation",
+          "territorial_alert"
+        ]
+      },
+      "label_confidence": "low",
+      "label_basis": "Small black-and-tan dog play-bowing and lunging at its reflection, with low growls and barks. Looks like play but could be challenge - not scored.",
+      "scored": false,
+      "split": "heldout2"
     }
   ]
 }

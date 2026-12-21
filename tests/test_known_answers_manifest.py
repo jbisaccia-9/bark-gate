@@ -30,7 +30,7 @@ def test_manifest_is_well_formed():
         assert re.fullmatch(r"[0-9a-f]{64}", c["sha256"]), c["id"]
         assert c["label_confidence"] in {"high", "medium", "low"}
         assert c["label_basis"].strip()
-        assert c["split"] in {"tuning", "heldout"}, c["id"]
+        assert c["split"] in {"tuning", "heldout", "heldout2"}, c["id"]
         exp = c["expected"]
         if exp["outcome"] == "translated":
             assert exp["accept_intents"], c["id"]
@@ -64,11 +64,13 @@ def test_manifest_covers_every_outcome():
     assert outcomes == {"translated", "refused", "abstain"}
 
 
-def test_heldout_split_is_big_enough_to_mean_something():
-    # The held-out clips are the honest numbers (never tuned on); keep at least
-    # a handful scored, and keep tuning and held-out clips distinct files.
+def test_heldout_splits_are_big_enough_and_disjoint():
+    # Held-out clips are the honest numbers; keep at least a handful scored per
+    # split, and never reuse a file across splits.
     clips = _clips()
-    heldout = [c for c in clips if c["split"] == "heldout" and c["scored"]]
-    assert len(heldout) >= 5
-    tuning_files = {c["sha256"] for c in clips if c["split"] == "tuning"}
-    assert not tuning_files & {c["sha256"] for c in heldout}
+    for split in ("heldout", "heldout2"):
+        assert len([c for c in clips if c["split"] == split and c["scored"]]) >= 5, split
+    seen: dict[str, str] = {}
+    for c in clips:
+        assert c["sha256"] not in seen, f"{c['id']} reuses the file of {seen[c['sha256']]}"
+        seen[c["sha256"]] = c["id"]
