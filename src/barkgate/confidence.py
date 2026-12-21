@@ -27,6 +27,12 @@ MIN_CONFIDENCE_PCT = 10.0
 PARTIAL_AGREEMENT_CAP_PCT = 72.0   # audio & vision favour different (if related) intents
 UNRESOLVED_WELFARE_CAP_PCT = 60.0  # a pain/fear/guarding cue is visible but the verdict ignores it
 ALERT_MAX_GAP_SEC = 0.40           # harsh barking only counts as an alarm volley if this rapid
+# Below this SNR the audio can't establish that a dog is vocalizing at all
+# (wind, rain and music soundtracks all measured 5-6.5 dB; every real bark
+# clip so far was >= 10 dB). Video can show a dog, but not what it is saying,
+# so no amount of visual evidence may turn such a clip into an intent claim.
+NOISY_AUDIO_SNR_DB = 8.0
+NO_CLAIM_CAP_PCT = 37.0            # just under the 38% uncertain_inconclusive cutoff
 
 # Visual play override. Play growls and warning growls sound nearly alike (low,
 # harsh, noisy), so audio alone reads a play fight as territorial. Body language
@@ -389,7 +395,8 @@ def infer_intent_and_confidence(
     )
     if modality_conflict:
         raw_conf -= 16.0
-    if ac.snr_db < 8.0:
+    noisy_audio = ac.snr_db < NOISY_AUDIO_SNR_DB
+    if noisy_audio:
         raw_conf -= 12.0
 
     # Dynamic cap tightens under poor audio or modality conflict.
@@ -400,6 +407,11 @@ def infer_intent_and_confidence(
         effective_cap = min(effective_cap, 62.0)
     if partial_agreement:
         effective_cap = min(effective_cap, PARTIAL_AGREEMENT_CAP_PCT)
+    if noisy_audio:
+        # Hard floor, not just a penalty: the -12 above still let strong video
+        # lift wind/music clips over the cutoff. The cap forces "no claim".
+        effective_cap = min(effective_cap, NO_CLAIM_CAP_PCT)
+        penalties.append(f"noisy_audio_no_claim(snr={ac.snr_db:.1f}dB<{NOISY_AUDIO_SNR_DB:.0f}dB)")
     # A welfare cue the top-ranked intent doesn't account for means the scene is
     # not understood well enough for confident output. (Checked on the fused
     # ranking before the uncertain_inconclusive downgrade below.)
@@ -431,7 +443,7 @@ def infer_intent_and_confidence(
 
     # If signal quality + agreement are too weak, classify honestly as uncertain_inconclusive.
     final_intent = top_intent
-    if point_pct < 38.0 or (modality_conflict and ac.snr_db < 9.5):
+    if point_pct < 38.0 or noisy_audio or (modality_conflict and ac.snr_db < 9.5):
         final_intent = "uncertain_inconclusive"
 
     if point_pct >= 68.0 and not (modality_conflict or partial_agreement or unresolved_welfare):

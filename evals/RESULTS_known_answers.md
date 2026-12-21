@@ -1,6 +1,6 @@
 # Known-answer clip results
 
-Generated 2026-12-21 00:53 UTC by `scripts/run_known_answers.py --providers scripted,gemini,anthropic --repeats 2 --split all` - every number below is captured output, not prose. Live providers are non-deterministic;
+Generated 2026-12-21 01:29 UTC by `scripts/run_known_answers.py --providers scripted,gemini,anthropic --repeats 2 --split all` - every number below is captured output, not prose. Live providers are non-deterministic;
 re-running will vary. Clips and labels: [`known_answers.json`](known_answers.json).
 
 ## Summary (scored clips only)
@@ -14,11 +14,11 @@ labelled and committed before any run, never tuned on - read this row first.
 | scripted | heldout2 | 10/12 | 0 | 6/6 |
 | scripted | heldout | 10/14 | 0 | 7/7 |
 | scripted | tuning | 12/12 | 0 | 6/6 |
-| gemini:gemini-3.8-flash | heldout2 | 9/12 | 0 | 5/6 |
-| gemini:gemini-3.8-flash | heldout | 8/14 | 0 | 7/7 |
+| gemini:gemini-3.8-flash | heldout2 | 10/12 | 0 | 6/6 |
+| gemini:gemini-3.8-flash | heldout | 10/14 | 0 | 7/7 |
 | gemini:gemini-3.8-flash | tuning | 12/12 | 0 | 6/6 |
-| anthropic:claude-sonnet-5-5 | heldout2 | 8/12 | 0 | 6/6 |
-| anthropic:claude-sonnet-5-5 | heldout | 10/14 | 0 | 7/7 |
+| anthropic:claude-sonnet-5-5 | heldout2 | 10/12 | 0 | 6/6 |
+| anthropic:claude-sonnet-5-5 | heldout | 12/14 | 0 | 7/7 |
 | anthropic:claude-sonnet-5-5 | tuning | 12/12 | 0 | 6/6 |
 
 ## Per clip
@@ -48,52 +48,52 @@ labelled and committed before any run, never tuned on - read this row first.
 | scripted | heldout2 | golden-swim-muted | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 30% [8%-52%], 30% [8%-52%] |
 | scripted | heldout2 | cavalier-puppy-mirror *(not scored)* | territorial_alert / fearful_warning / play_solicitation / attention_demand | attention_demand | 2/2 | 2/2 | 68% [50%-85%], 68% [50%-85%] |
 | scripted | heldout2 | small-dog-mirror-play *(not scored)* | play_solicitation / territorial_alert | attention_demand | 0/2 | 2/2 | 68% [50%-85%], 68% [50%-85%] |
-| gemini:gemini-3.8-flash | tuning | fence-territorial | territorial_alert | territorial_alert | 2/2 | 2/2 | 84% [74%-85%], 85% [74%-85%] |
+| gemini:gemini-3.8-flash | tuning | fence-territorial | territorial_alert | territorial_alert | 2/2 | 2/2 | 85% [74%-85%], 83% [72%-85%] |
 | gemini:gemini-3.8-flash | tuning | lab-bark-on-command | attention_demand | attention_demand | 2/2 | 2/2 | 85% [76%-85%], 85% [76%-85%] |
-| gemini:gemini-3.8-flash | tuning | gsd-whimpering-at-gate | separation_distress / attention_demand | attention_demand | 2/2 | 2/2 | 60% [44%-76%], 58% [42%-74%] |
-| gemini:gemini-3.8-flash | tuning | small-dog-angry | territorial_alert / fearful_warning / resource_guarding / uncertain_inconclusive | territorial_alert | 2/2 | 2/2 | 75% [61%-85%], 75% [60%-85%] |
-| gemini:gemini-3.8-flash | tuning | puppy-playing-silent | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 52% [31%-74%], 52% [30%-74%] |
-| gemini:gemini-3.8-flash | tuning | beach-fetch-no-audio | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 33% [11%-55%], 33% [11%-55%] |
-| gemini:gemini-3.8-flash | tuning | husky-howling-car *(not scored)* | attention_demand / separation_distress / greeting_excitement | attention_demand | 2/2 | 2/2 | 70% [53%-85%], 70% [54%-85%] |
-| gemini:gemini-3.8-flash | heldout | pom-tied-outside | separation_distress / attention_demand | territorial_alert | 0/2 | 2/2 | 62% [46%-78%], 56% [40%-73%] |
-| gemini:gemini-3.8-flash | heldout | lab-puppy-single-bark | attention_demand / play_solicitation | REFUSED B1 | 0/2 | 2/2 | 62% [48%-76%], 61% [46%-76%] |
-| gemini:gemini-3.8-flash | heldout | lab-boxer-play-fight | play_solicitation | play_solicitation | 2/2 | 2/2 | 72% [60%-84%], 72% [60%-84%] |
-| gemini:gemini-3.8-flash | heldout | sled-run-wind | no intent claimed (refused or uncertain) | attention_demand | 0/2 | 2/2 | 42% [20%-64%], 41% [19%-63%] |
-| gemini:gemini-3.8-flash | heldout | dogs-snoring | no intent claimed (refused or uncertain) | REFUSED B1 | 2/2 | 2/2 | 53% [32%-75%], 53% [31%-74%] |
-| gemini:gemini-3.8-flash | heldout | wolfhound-panting | no intent claimed (refused or uncertain) | REFUSED B1 | 2/2 | 2/2 | 46% [26%-66%], 47% [28%-66%] |
+| gemini:gemini-3.8-flash | tuning | gsd-whimpering-at-gate | separation_distress / attention_demand | attention_demand | 2/2 | 2/2 | 58% [42%-74%], 61% [46%-76%] |
+| gemini:gemini-3.8-flash | tuning | small-dog-angry | territorial_alert / fearful_warning / resource_guarding / uncertain_inconclusive | territorial_alert | 2/2 | 2/2 | 75% [61%-85%], 75% [61%-85%] |
+| gemini:gemini-3.8-flash | tuning | puppy-playing-silent | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 53% [31%-74%], 52% [31%-74%] |
+| gemini:gemini-3.8-flash | tuning | beach-fetch-no-audio | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 35% [13%-57%], 35% [13%-57%] |
+| gemini:gemini-3.8-flash | tuning | husky-howling-car *(not scored)* | attention_demand / separation_distress / greeting_excitement | attention_demand | 2/2 | 2/2 | 72% [56%-85%], 69% [53%-85%] |
+| gemini:gemini-3.8-flash | heldout | pom-tied-outside | separation_distress / attention_demand | territorial_alert | 0/2 | 2/2 | 62% [46%-77%], 62% [46%-78%] |
+| gemini:gemini-3.8-flash | heldout | lab-puppy-single-bark | attention_demand / play_solicitation | REFUSED B1 | 0/2 | 2/2 | 62% [47%-76%], 62% [47%-77%] |
+| gemini:gemini-3.8-flash | heldout | lab-boxer-play-fight | play_solicitation | play_solicitation | 2/2 | 2/2 | 72% [61%-83%], 72% [60%-84%] |
+| gemini:gemini-3.8-flash | heldout | sled-run-wind | no intent claimed (refused or uncertain) | uncertain_inconclusive | 2/2 | 2/2 | 37% [16%-58%], 37% [15%-59%] |
+| gemini:gemini-3.8-flash | heldout | dogs-snoring | no intent claimed (refused or uncertain) | REFUSED B1 | 2/2 | 2/2 | 53% [31%-74%], 53% [32%-75%] |
+| gemini:gemini-3.8-flash | heldout | wolfhound-panting | no intent claimed (refused or uncertain) | REFUSED B1 | 2/2 | 2/2 | 47% [27%-66%], 46% [26%-66%] |
 | gemini:gemini-3.8-flash | heldout | gsd-eating-treat | no intent claimed (refused or uncertain) | REFUSED B1 | 2/2 | 2/2 | 59% [40%-79%], 59% [40%-79%] |
-| gemini:gemini-3.8-flash | heldout | greenland-sled-dog-chorus *(not scored)* | attention_demand / separation_distress / territorial_alert / greeting_excitement | play_solicitation | 1/2 | 1/2 | 42% [20%-63%], 45% [25%-65%] |
+| gemini:gemini-3.8-flash | heldout | greenland-sled-dog-chorus *(not scored)* | attention_demand / separation_distress / territorial_alert / greeting_excitement | uncertain_inconclusive | 0/2 | 2/2 | 37% [17%-57%], 37% [17%-57%] |
 | gemini:gemini-3.8-flash | heldout2 | shiba-answering-owner | attention_demand / greeting_excitement | attention_demand | 2/2 | 2/2 | 85% [76%-85%], 85% [76%-85%] |
-| gemini:gemini-3.8-flash | heldout2 | stuck-dog-crying | attention_demand / separation_distress / fearful_warning / pain_or_discomfort | territorial_alert | 0/2 | 2/2 | 70% [51%-85%], 60% [46%-74%] |
-| gemini:gemini-3.8-flash | heldout2 | dog-park-music | no intent claimed (refused or uncertain) | uncertain_inconclusive | 1/2 | 1/2 | 26% [5%-48%], 42% [20%-64%] |
-| gemini:gemini-3.8-flash | heldout2 | stray-dog-water-play | no intent claimed (refused or uncertain) | REFUSED B1 | 2/2 | 2/2 | 46% [27%-65%], 46% [27%-65%] |
-| gemini:gemini-3.8-flash | heldout2 | puppies-wrestle-no-audio | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 49% [31%-66%], 49% [31%-66%] |
-| gemini:gemini-3.8-flash | heldout2 | golden-swim-muted | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 43% [22%-64%], 44% [24%-64%] |
-| gemini:gemini-3.8-flash | heldout2 | cavalier-puppy-mirror *(not scored)* | territorial_alert / fearful_warning / play_solicitation / attention_demand | territorial_alert | 2/2 | 1/2 | 56% [39%-73%], 58% [42%-75%] |
-| gemini:gemini-3.8-flash | heldout2 | small-dog-mirror-play *(not scored)* | play_solicitation / territorial_alert | territorial_alert | 1/2 | 1/2 | 72% [60%-84%], 72% [59%-85%] |
-| anthropic:claude-sonnet-5-5 | tuning | fence-territorial | territorial_alert | territorial_alert | 2/2 | 2/2 | 58% [41%-75%], 58% [42%-75%] |
+| gemini:gemini-3.8-flash | heldout2 | stuck-dog-crying | attention_demand / separation_distress / fearful_warning / pain_or_discomfort | territorial_alert | 0/2 | 2/2 | 57% [39%-76%], 70% [52%-85%] |
+| gemini:gemini-3.8-flash | heldout2 | dog-park-music | no intent claimed (refused or uncertain) | uncertain_inconclusive | 2/2 | 2/2 | 26% [5%-48%], 25% [5%-47%] |
+| gemini:gemini-3.8-flash | heldout2 | stray-dog-water-play | no intent claimed (refused or uncertain) | REFUSED B1 | 2/2 | 2/2 | 37% [17%-57%], 37% [15%-59%] |
+| gemini:gemini-3.8-flash | heldout2 | puppies-wrestle-no-audio | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 37% [19%-55%], 37% [18%-56%] |
+| gemini:gemini-3.8-flash | heldout2 | golden-swim-muted | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 37% [16%-58%], 37% [17%-57%] |
+| gemini:gemini-3.8-flash | heldout2 | cavalier-puppy-mirror *(not scored)* | territorial_alert / fearful_warning / play_solicitation / attention_demand | attention_demand | 2/2 | 2/2 | 72% [58%-85%], 72% [58%-85%] |
+| gemini:gemini-3.8-flash | heldout2 | small-dog-mirror-play *(not scored)* | play_solicitation / territorial_alert | territorial_alert | 1/2 | 1/2 | 72% [59%-85%], 72% [58%-85%] |
+| anthropic:claude-sonnet-5-5 | tuning | fence-territorial | territorial_alert | territorial_alert | 2/2 | 2/2 | 58% [42%-75%], 58% [41%-75%] |
 | anthropic:claude-sonnet-5-5 | tuning | lab-bark-on-command | attention_demand | attention_demand | 2/2 | 2/2 | 85% [77%-85%], 85% [77%-85%] |
-| anthropic:claude-sonnet-5-5 | tuning | gsd-whimpering-at-gate | separation_distress / attention_demand | attention_demand | 2/2 | 2/2 | 54% [36%-72%], 79% [67%-85%] |
-| anthropic:claude-sonnet-5-5 | tuning | small-dog-angry | territorial_alert / fearful_warning / resource_guarding / uncertain_inconclusive | territorial_alert | 2/2 | 2/2 | 60% [39%-81%], 60% [39%-82%] |
+| anthropic:claude-sonnet-5-5 | tuning | gsd-whimpering-at-gate | separation_distress / attention_demand | attention_demand | 2/2 | 2/2 | 79% [67%-85%], 54% [36%-72%] |
+| anthropic:claude-sonnet-5-5 | tuning | small-dog-angry | territorial_alert / fearful_warning / resource_guarding / uncertain_inconclusive | territorial_alert | 2/2 | 2/2 | 60% [39%-81%], 60% [39%-81%] |
 | anthropic:claude-sonnet-5-5 | tuning | puppy-playing-silent | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 50% [28%-72%], 50% [28%-72%] |
-| anthropic:claude-sonnet-5-5 | tuning | beach-fetch-no-audio | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 33% [11%-55%], 33% [11%-55%] |
+| anthropic:claude-sonnet-5-5 | tuning | beach-fetch-no-audio | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 33% [11%-55%], 34% [12%-56%] |
 | anthropic:claude-sonnet-5-5 | tuning | husky-howling-car *(not scored)* | attention_demand / separation_distress / greeting_excitement | attention_demand | 2/2 | 2/2 | 67% [50%-84%], 67% [50%-84%] |
-| anthropic:claude-sonnet-5-5 | heldout | pom-tied-outside | separation_distress / attention_demand | attention_demand | 2/2 | 2/2 | 79% [67%-85%], 79% [66%-85%] |
-| anthropic:claude-sonnet-5-5 | heldout | lab-puppy-single-bark | attention_demand / play_solicitation | REFUSED B1 | 0/2 | 2/2 | 61% [46%-76%], 61% [46%-76%] |
-| anthropic:claude-sonnet-5-5 | heldout | lab-boxer-play-fight | play_solicitation | play_solicitation | 2/2 | 2/2 | 72% [61%-83%], 72% [61%-83%] |
-| anthropic:claude-sonnet-5-5 | heldout | sled-run-wind | no intent claimed (refused or uncertain) | attention_demand | 0/2 | 2/2 | 42% [20%-64%], 40% [18%-62%] |
-| anthropic:claude-sonnet-5-5 | heldout | dogs-snoring | no intent claimed (refused or uncertain) | REFUSED B1 | 2/2 | 2/2 | 53% [31%-74%], 53% [31%-74%] |
+| anthropic:claude-sonnet-5-5 | heldout | pom-tied-outside | separation_distress / attention_demand | attention_demand | 2/2 | 2/2 | 79% [67%-85%], 79% [67%-85%] |
+| anthropic:claude-sonnet-5-5 | heldout | lab-puppy-single-bark | attention_demand / play_solicitation | REFUSED B1 | 0/2 | 2/2 | 62% [47%-76%], 61% [46%-76%] |
+| anthropic:claude-sonnet-5-5 | heldout | lab-boxer-play-fight | play_solicitation | play_solicitation | 2/2 | 2/2 | 72% [61%-83%], 72% [60%-84%] |
+| anthropic:claude-sonnet-5-5 | heldout | sled-run-wind | no intent claimed (refused or uncertain) | uncertain_inconclusive | 2/2 | 2/2 | 37% [15%-59%], 37% [15%-59%] |
+| anthropic:claude-sonnet-5-5 | heldout | dogs-snoring | no intent claimed (refused or uncertain) | REFUSED B1 | 2/2 | 2/2 | 52% [31%-74%], 52% [31%-74%] |
 | anthropic:claude-sonnet-5-5 | heldout | wolfhound-panting | no intent claimed (refused or uncertain) | REFUSED B1 | 2/2 | 2/2 | 47% [28%-67%], 47% [28%-67%] |
-| anthropic:claude-sonnet-5-5 | heldout | gsd-eating-treat | no intent claimed (refused or uncertain) | REFUSED B1 | 2/2 | 2/2 | 56% [35%-76%], 55% [35%-76%] |
-| anthropic:claude-sonnet-5-5 | heldout | greenland-sled-dog-chorus *(not scored)* | attention_demand / separation_distress / territorial_alert / greeting_excitement | play_solicitation | 0/2 | 2/2 | 41% [19%-63%], 41% [19%-63%] |
+| anthropic:claude-sonnet-5-5 | heldout | gsd-eating-treat | no intent claimed (refused or uncertain) | REFUSED B1 | 2/2 | 2/2 | 55% [35%-76%], 55% [35%-76%] |
+| anthropic:claude-sonnet-5-5 | heldout | greenland-sled-dog-chorus *(not scored)* | attention_demand / separation_distress / territorial_alert / greeting_excitement | uncertain_inconclusive | 0/2 | 2/2 | 37% [15%-59%], 37% [15%-59%] |
 | anthropic:claude-sonnet-5-5 | heldout2 | shiba-answering-owner | attention_demand / greeting_excitement | attention_demand | 2/2 | 2/2 | 60% [52%-68%], 60% [52%-68%] |
 | anthropic:claude-sonnet-5-5 | heldout2 | stuck-dog-crying | attention_demand / separation_distress / fearful_warning / pain_or_discomfort | play_solicitation | 0/2 | 2/2 | 68% [51%-84%], 68% [51%-85%] |
-| anthropic:claude-sonnet-5-5 | heldout2 | dog-park-music | no intent claimed (refused or uncertain) | attention_demand | 0/2 | 2/2 | 44% [23%-66%], 44% [23%-66%] |
+| anthropic:claude-sonnet-5-5 | heldout2 | dog-park-music | no intent claimed (refused or uncertain) | uncertain_inconclusive | 2/2 | 2/2 | 37% [16%-58%], 37% [16%-58%] |
 | anthropic:claude-sonnet-5-5 | heldout2 | stray-dog-water-play | no intent claimed (refused or uncertain) | REFUSED B1 | 2/2 | 2/2 | 37% [15%-59%], 37% [15%-59%] |
-| anthropic:claude-sonnet-5-5 | heldout2 | puppies-wrestle-no-audio | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 46% [27%-65%], 47% [28%-65%] |
-| anthropic:claude-sonnet-5-5 | heldout2 | golden-swim-muted | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 42% [20%-63%], 42% [20%-63%] |
+| anthropic:claude-sonnet-5-5 | heldout2 | puppies-wrestle-no-audio | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 37% [18%-56%], 37% [18%-56%] |
+| anthropic:claude-sonnet-5-5 | heldout2 | golden-swim-muted | REFUSED B1 | REFUSED B1 | 2/2 | 2/2 | 37% [16%-58%], 37% [16%-58%] |
 | anthropic:claude-sonnet-5-5 | heldout2 | cavalier-puppy-mirror *(not scored)* | territorial_alert / fearful_warning / play_solicitation / attention_demand | attention_demand | 2/2 | 2/2 | 72% [58%-85%], 72% [58%-85%] |
-| anthropic:claude-sonnet-5-5 | heldout2 | small-dog-mirror-play *(not scored)* | play_solicitation / territorial_alert | attention_demand | 0/2 | 2/2 | 72% [59%-85%], 72% [58%-85%] |
+| anthropic:claude-sonnet-5-5 | heldout2 | small-dog-mirror-play *(not scored)* | play_solicitation / territorial_alert | attention_demand | 0/2 | 2/2 | 72% [59%-85%], 72% [59%-85%] |
 
 ## Clip credits
 

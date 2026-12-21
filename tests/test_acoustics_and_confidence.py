@@ -347,3 +347,28 @@ def test_play_wrestle_is_an_accepted_posture_everywhere():
 
     assert "play_wrestle" in VALID_POSTURE
     assert "play_wrestle" in VISUAL_CUES_SCHEMA["properties"]["posture"]["enum"]
+
+
+def test_video_cannot_turn_noisy_non_dog_audio_into_a_claim():
+    # Wind and music soundtracks measured 5-6.5 dB SNR; live video then lifted
+    # them over the 38% cutoff. Below 8 dB, no visual evidence may make a claim.
+    from barkgate.confidence import NO_CLAIM_CAP_PCT, NOISY_AUDIO_SNR_DB
+
+    gsd = resolve_dog_profile("German Shepherd")
+    alert_vis = build_visual_cues(
+        {"ears": "forward_erect", "eyes_brow": "hard_stare", "mouth_muzzle": "tense_closed",
+         "posture": "stiff_forward", "tail": "high_stiff", "frame_sharpness": 0.9, "visible_face_ratio": 0.9},
+        gsd,
+    )
+    noisy = _real_ac(**dict(REAL_FENCE, snr_db=NOISY_AUDIO_SNR_DB - 1.5))
+    intent, _, conf, _, _ = infer_intent_and_confidence(noisy, alert_vis, gsd)
+    assert intent == "uncertain_inconclusive"
+    assert conf.point_pct <= NO_CLAIM_CAP_PCT
+    assert conf.band_label == "inconclusive"
+    assert any(p.startswith("noisy_audio_no_claim") for p in conf.penalties)
+
+    # Guard against over-correcting: the same clip with clean audio still claims.
+    clean = _real_ac(**REAL_FENCE)
+    intent, _, conf, _, _ = infer_intent_and_confidence(clean, alert_vis, gsd)
+    assert intent == "territorial_alert"
+    assert not any(p.startswith("noisy_audio_no_claim") for p in conf.penalties)

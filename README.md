@@ -269,9 +269,18 @@ What it showed:
   cutoff). Claude claimed `attention_demand` both times and Gemini once, the
   same pattern as the wind-only sled clip.
 
-Next: when the audio is noisy and isn't clearly a dog, never claim an
-intent no matter what the video shows. Add a rule for long, low distress
-calls. Fixing those will use up this set too, so then build a `heldout3`.
+**Fixed: noisy audio can't be turned into a claim by video.** Below 8 dB
+SNR (the code's existing "very poor audio" threshold), the result is now
+always `uncertain_inconclusive`, capped at 37%, with a `noisy_audio_no_claim`
+penalty. Wind, rain and the music soundtrack measured 5–6.5 dB; every clip
+with a real, scorable vocalization measured 10 dB or more. After the fix (no longer a clean held-out number) all
+three providers score 10/12 on `heldout2` (Claude 12/14 on `heldout`), and
+the wind and music clips are uncertain for every provider. The unscored
+sled-dog chorus (7.8 dB, real dogs) is now uncertain too, which is the
+honest answer for a noisy chorus.
+
+Next: add a rule for long, low distress
+calls. Fixing that will use up this set too, so then build a `heldout3`.
 
 Known gaps: Commons has no openly licensed clips of pain, resource guarding,
 fear, or greeting with clean dog audio. This is a small smoke-test set, not a
