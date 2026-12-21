@@ -113,7 +113,7 @@ closed: see *How confidence is capped* below. **Recommended live setup:
 
 ### Known-answer clip set
 
-[`evals/known_answers.json`](evals/known_answers.json) lists 15 real, openly
+[`evals/known_answers.json`](evals/known_answers.json) lists 23 real, openly
 licensed Wikimedia Commons clips, each credited to its author. Every clip has
 an expected outcome: the uploader's title or description, cross-checked
 against six sampled frames (labels written with Claude Code, not by a dog
@@ -226,8 +226,52 @@ playing.
 
 Still wrong: the wind-only sled clip, where both live models claim
 `attention_demand` at about 40%, and Gemini sometimes reads the tied-up
-Pomeranian's posture as stiff (territorial in 1 of 2 runs). Next: test on a
-*new* held-out set.
+Pomeranian's posture as stiff.
+
+#### Second held-out set (`heldout2`): the current honest number
+
+Because the first held-out set was used for those fixes, eight more Commons
+clips were labelled the same way and
+[committed](evals/known_answers.json) before any run. There are 6 scored
+clips:
+
+- a Shiba "answering" its owner
+- a dog crying while stuck in vines
+- a dog-park montage whose soundtrack is music (claim nothing)
+- a stray dog playing in rain noise (claim nothing)
+- play-fighting puppies with no audio track (must be refused on B1, which
+  checks the play override can't bypass B1)
+- a swimming dog whose audio track was silenced (must be refused on B1)
+
+Two mirror-test clips are too ambiguous to score.
+
+| provider | `heldout2` (never tuned on) |
+|---|---|
+| offline (audio only) | **10/12** |
+| `gemini-3.8-flash` | **9/12** |
+| `claude-sonnet-5-5` | **8/12** |
+
+Read this with care: only 2 of the 6 scored clips need an actual
+translation; the other 4 test refusing or claiming nothing. Commons has few
+openly licensed clips of clearly motivated barking.
+
+What it showed:
+
+- **Refusals held up.** No audio track, a silenced track, and rain noise
+  were refused by every provider. The puppies' obvious play didn't sneak
+  past B1.
+- **Distress calls are still misread.** The stuck dog's long (0.46 s), low,
+  harmonic cries hit the "low + rough = territorial" rule; Claude's video
+  reading made it play. All three providers got it wrong, which fits the
+  known gap: the scorer has no rule for long, low distress calls.
+- **Video makes claims from non-dog sound.** Offline stayed
+  `uncertain_inconclusive` on the music soundtrack (37%, just under the 38%
+  cutoff). Claude claimed `attention_demand` both times and Gemini once, the
+  same pattern as the wind-only sled clip.
+
+Next: when the audio is noisy and isn't clearly a dog, never claim an
+intent no matter what the video shows. Add a rule for long, low distress
+calls. Fixing those will use up this set too, so then build a `heldout3`.
 
 Known gaps: Commons has no openly licensed clips of pain, resource guarding,
 fear, or greeting with clean dog audio. This is a small smoke-test set, not a
