@@ -32,6 +32,9 @@ ALERT_MAX_GAP_SEC = 0.40           # harsh barking only counts as an alarm volle
 # clip so far was >= 10 dB). Video can show a dog, but not what it is saying,
 # so no amount of visual evidence may turn such a clip into an intent claim.
 NOISY_AUDIO_SNR_DB = 8.0
+# Barks are short (~0.1-0.3 s). A call at least this long is a whine, moan or
+# howl, not a bark - so bark rules must not fire on it.
+LONG_CALL_SEC = 0.40
 NO_CLAIM_CAP_PCT = 37.0            # just under the 38% uncertain_inconclusive cutoff
 
 # Visual play override. Play growls and warning growls sound nearly alike (low,
@@ -111,8 +114,10 @@ def _score_acoustics(ac: AcousticFeatures, profile: DogProfile) -> dict[str, flo
         scores["play_solicitation"] += 0.16
         scores["greeting_excitement"] += 0.22
 
-    # Territorial alert: low-to-baseline pitch, harsh/rough bark, flat or falling contour.
-    if z <= -0.15 and rough >= 0.42:
+    # Territorial alert: low-to-baseline pitch, harsh/rough BARK (bark-length
+    # only - a long, low cry is a distress call, see below, and long low growls
+    # are covered by the guarding/fear rules).
+    if z <= -0.15 and rough >= 0.42 and dur < LONG_CALL_SEC:
         scores["territorial_alert"] += 0.44
     if contour in ("falling", "flat") and rough >= 0.45:
         scores["territorial_alert"] += 0.26
@@ -148,6 +153,15 @@ def _score_acoustics(ac: AcousticFeatures, profile: DogProfile) -> dict[str, flo
     # repeated with long pauses - the "let me out / where are you" pattern.
     if ac.hnr_db >= 6.0 and rough < 0.40 and count >= 3 and ibi >= 0.5:
         scores["separation_distress"] += 0.40
+        scores["attention_demand"] += 0.20
+
+    # Distress calls: repeated, long, harmonic cries with pauses - a dog stuck,
+    # shut in or left alone calling for help. Pitch can be LOW (a big dog's
+    # moan), so unlike the whine rule above this one doesn't need high pitch.
+    # Harmonic (HNR >= 3.5 dB) separates a cry from a noisy growl; >= 3 calls
+    # spaced >= 0.5 s apart separates it from a single long yelp of pain.
+    if count >= 3 and dur >= LONG_CALL_SEC and ac.hnr_db >= 3.5 and ibi >= 0.5:
+        scores["separation_distress"] += 0.50
         scores["attention_demand"] += 0.20
 
     # Pain or discomfort: sharp high-pitched yelp OR sustained strained whine (especially seniors).

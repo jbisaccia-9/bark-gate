@@ -372,3 +372,27 @@ def test_video_cannot_turn_noisy_non_dog_audio_into_a_claim():
     intent, _, conf, _, _ = infer_intent_and_confidence(clean, alert_vis, gsd)
     assert intent == "territorial_alert"
     assert not any(p.startswith("noisy_audio_no_claim") for p in conf.penalties)
+
+
+# Dog stuck in vines (heldout2): repeated long, low, harmonic cries for help.
+REAL_STUCK_CRYING = dict(f0_mean_hz=267, intonation_contour="rising", hnr_db=4.47, spectral_roughness=0.53, bark_count=30, mean_bark_duration_sec=0.46, inter_bark_interval_sec=0.94, snr_db=19.9, baseline_f0_hz=360, normalized_pitch_z=-1.16)
+
+
+def test_long_low_harmonic_cries_are_distress_not_territorial():
+    # Low pitch + some roughness used to read as a territorial bark even though
+    # each call lasted ~0.46 s - a cry, not a bark.
+    assert _audio_top(REAL_STUCK_CRYING) == "separation_distress"
+
+
+def test_distress_rule_does_not_swallow_growls_yelps_or_barks():
+    # A long but NOISY call is a growl, not a cry.
+    growl = dict(REAL_STUCK_CRYING, hnr_db=-1.0, spectral_roughness=0.85)
+    assert _audio_top(growl) != "separation_distress"
+    # Two long cries close together is the pain/discomfort pattern, not repeated pleading.
+    from barkgate.confidence import _score_acoustics
+
+    two = _score_acoustics(_real_ac(**dict(REAL_STUCK_CRYING, bark_count=2, inter_bark_interval_sec=0.48)), resolve_dog_profile("mixed"))
+    many = _score_acoustics(_real_ac(**REAL_STUCK_CRYING), resolve_dog_profile("mixed"))
+    assert two["separation_distress"] < many["separation_distress"]
+    # Short, rapid, harsh barking stays territorial.
+    assert _audio_top(REAL_FENCE) == "territorial_alert"

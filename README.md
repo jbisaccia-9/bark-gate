@@ -285,8 +285,22 @@ the wind and music clips are uncertain for every provider. The unscored
 sled-dog chorus (7.8 dB, real dogs) is now uncertain too, which is the
 honest answer for a noisy chorus.
 
-Next: add a rule for long, low distress
-calls. Fixing that will use up this set too, so then build a `heldout3`.
+**Fixed: long, low distress calls.** Barks are short (about 0.1–0.3 s). The
+stuck dog's cries averaged 0.46 s, but the "low pitch + rough = territorial"
+rule fired on them anyway. That rule now applies only to bark-length sounds
+(under 0.40 s). A new rule reads repeated (3 or more), long (0.40 s or
+more), harmonic (HNR ≥ 3.5 dB) calls spaced at least 0.5 s apart as
+`separation_distress`, with some weight on `attention_demand`. The
+harmonicity check keeps long noisy growls out, and the repeat check keeps a
+single pain cry out.
+
+Offline, `heldout2` goes from 5/6 to 6/6 clips. The unscored howling husky
+also moves from play to `separation_distress`, which its label accepts.
+Tuning results, the seeded demo and the counterexamples are unchanged. Live
+providers were *not* re-run for this change: the cue cache is still mostly
+empty, so a full live pass would cost about 46 new paid calls. Both
+`heldout2` fixes were made after seeing it, so these numbers aren't clean
+held-out results any more. The next honest test needs a `heldout3`.
 
 Known gaps: Commons has no openly licensed clips of pain, resource guarding,
 fear, or greeting with clean dog audio. This is a small smoke-test set, not a
