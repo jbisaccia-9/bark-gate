@@ -14,10 +14,14 @@ build/
 .env
 .env.*
 !.env.example
-*.mp4
-*.mov
-*.webm
-*.wav
+# any letter case: phones write .MOV
+*.[mM][pP]4
+*.[mM][oO][vV]
+*.[wW][eE][bB][mM]
+*.[mM][kK][vV]
+*.[aA][vV][iI]
+*.[oO][gG][vV]
+*.[wW][aA][vV]
 !samples/**
 
 # local-only: IDE/OS files, private prepush_guard banned-term list

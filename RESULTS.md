@@ -7,8 +7,9 @@ Generated 2026-12-21 by `scripts/make_results.py` - every block below is capture
 `pytest -q` - exit 0, OK
 
 ```
-................................................................         [100%]
-64 passed in 5.55s
+........................................................................ [ 73%]
+..........................                                               [100%]
+98 passed in 16.77s
 ```
 
 ## Seed the synthetic multi-breed corpus

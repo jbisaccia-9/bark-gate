@@ -7,17 +7,21 @@ jails uploads to the local uploads/ directory, and never exposes API keys.
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
+import sys
 import uuid
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from .config import (
     AppConfig,
     URLSecurityError,
     load_config,
+    public_error,
     redact_secrets,
     resolve_authorized_media_path,
 )
@@ -40,7 +44,52 @@ MIME_BY_EXT = {
 }
 
 
-def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig):
+def _is_ip(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        return False
+
+
+def host_header_allowed(host_header: str | None, bind_host: str) -> bool:
+    """True if the Host header names this server.
+
+    A DNS-rebinding page reaches 127.0.0.1 under its own hostname, so any
+    unexpected name is refused. When the user deliberately binds to every
+    interface, IP-literal hosts are accepted too (an IP can't be rebound).
+    """
+    try:
+        name = (urlsplit(f"//{host_header or ''}").hostname or "").lower()
+    except ValueError:
+        return False
+    if name in {"localhost", "127.0.0.1", "::1"} or (name and name == bind_host.lower()):
+        return True
+    return bind_host in ("0.0.0.0", "::") and _is_ip(name)
+
+
+def parse_byte_range(header: str, total: int) -> tuple[int, int] | None:
+    """Parse a single "bytes=" range into inclusive (start, end); None if unsatisfiable.
+
+    Raises ValueError when the header is malformed (callers then ignore it).
+    """
+    unit, _, spec = header.partition("=")
+    start_s, dash, end_s = spec.split(",")[0].strip().partition("-")
+    if unit.strip() != "bytes" or not dash or not (start_s or end_s):
+        raise ValueError("malformed Range header")
+    if any(s and not (s.isascii() and s.isdigit()) for s in (start_s, end_s)):
+        raise ValueError("malformed Range header")
+    if not start_s:  # "-N" means the last N bytes
+        n = min(int(end_s), total)
+        return (total - n, total - 1) if n else None
+    start = int(start_s)
+    end = min(int(end_s), total - 1) if end_s else total - 1
+    if end_s and int(end_s) < start:
+        raise ValueError("malformed Range header")
+    return (start, end) if start < total else None
+
+
+def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig, bind_host: str = "127.0.0.1"):
     class BarkGateHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             msg = format % args
@@ -54,6 +103,28 @@ def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(raw)
+
+        def _refuse_foreign_request(self) -> bool:
+            """Refuse requests another website makes through the user's browser."""
+            host = self.headers.get("Host")
+            if not host_header_allowed(host, bind_host):
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Unexpected Host header refused."})
+                return True
+            origin = self.headers.get("Origin")
+            foreign_origin = origin is not None and origin.lower() not in (
+                f"http://{host}".lower(),
+                f"https://{host}".lower(),
+            )
+            # Browsers set Sec-Fetch-Site themselves; pages can't forge it.
+            foreign_site = self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site")
+            if foreign_origin or (foreign_site and self.path.startswith("/api/")):
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Cross-origin request refused."})
+                return True
+            return False
+
+        def _send_failure(self, exc: Exception) -> None:
+            print(redact_secrets(f"bark-gate: {type(exc).__name__}: {exc}"), file=sys.stderr)
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": public_error(exc)})
 
         def _serve_jailed_media(self, target_path: Path, jail_dir: Path) -> None:
             resolved = target_path.resolve()
@@ -72,16 +143,18 @@ def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig):
             raw_bytes = resolved.read_bytes()
             total = len(raw_bytes)
             range_hdr = self.headers.get("Range")
-            if range_hdr and range_hdr.startswith("bytes="):
-                spec = range_hdr[len("bytes=") :].split(",")[0].strip()
-                start_s, _, end_s = spec.partition("-")
-                start = int(start_s) if start_s else 0
-                end = int(end_s) if end_s else total - 1
-                end = min(end, total - 1)
-                if start < 0 or start > end:
+            try:
+                byte_range = parse_byte_range(range_hdr, total) if range_hdr else None
+            except ValueError:
+                range_hdr = None  # malformed: ignore it and send the whole file (RFC 9110)
+            if range_hdr:
+                if byte_range is None:
                     self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                    self.send_header("Content-Range", f"bytes */{total}")
+                    self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
+                start, end = byte_range
                 chunk = raw_bytes[start : end + 1]
                 self.send_response(HTTPStatus.PARTIAL_CONTENT)
                 self.send_header("Content-Type", mime)
@@ -102,6 +175,8 @@ def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig):
             self.wfile.write(raw_bytes)
 
         def do_GET(self) -> None:  # noqa: N802
+            if self._refuse_foreign_request():
+                return
             if self.path in ("/", "/index.html"):
                 html = STATIC_INDEX.read_bytes()
                 self.send_response(HTTPStatus.OK)
@@ -155,8 +230,16 @@ def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig):
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
         def do_POST(self) -> None:  # noqa: N802
+            if self._refuse_foreign_request():
+                return
             if self.path not in ("/api/analyze", "/api/analyze-url"):
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+                return
+
+            # A cross-site form or "simple" fetch can't send this type without a
+            # CORS preflight, which this server never approves.
+            if self.headers.get_content_type() != "application/json":
+                self._send_json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"error": "Content-Type must be application/json."})
                 return
 
             max_bytes = cfg.max_upload_mb * 1024 * 1024
@@ -198,9 +281,9 @@ def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig):
                         },
                     )
                 except URLSecurityError as exc:
-                    self._send_json(HTTPStatus.FORBIDDEN, {"error": f"REFUSED [B7]: {exc}"})
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": f"REFUSED [B7]: {public_error(exc)}"})
                 except Exception as exc:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": redact_secrets(str(exc))})
+                    self._send_failure(exc)
                 return
 
             try:
@@ -249,7 +332,7 @@ def _make_handler(data_dir: Path, uploads_dir: Path, cfg: AppConfig):
                     },
                 )
             except Exception as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": redact_secrets(str(exc))})
+                self._send_failure(exc)
 
     return BarkGateHandler
 
@@ -264,7 +347,7 @@ def run_server(data_dir: Path, host: str | None = None, port: int | None = None)
 
     bind_host = host or cfg.host
     bind_port = port or cfg.port
-    handler = _make_handler(data_dir.resolve(), uploads_dir, cfg)
+    handler = _make_handler(data_dir.resolve(), uploads_dir, cfg, bind_host)
     server = ThreadingHTTPServer((bind_host, bind_port), handler)
     print(f"bark-gate UI listening on http://{bind_host}:{bind_port} (provider={cfg.provider}, translator={cfg.translator})")
     try:

@@ -8,14 +8,17 @@ tool runs the full B1-B7 gate before delivering a translation.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .config import (
     AppConfig,
     PathBoundaryError,
     URLSecurityError,
     load_config,
+    public_error,
+    redact_secrets,
     resolve_authorized_media_path,
 )
 from .dog_profile import resolve_dog_profile
@@ -157,13 +160,28 @@ class MCPToolkit:
         }
 
 
+def _guarded(call: Callable[[], dict[str, Any]], *, ok_key: str = "delivered") -> dict[str, Any]:
+    """Run a tool; turn any failure into a refusal that leaks no secrets or local paths."""
+    try:
+        return call()
+    except (PathBoundaryError, URLSecurityError) as exc:
+        refusal: dict[str, Any] = {ok_key: False, "error": public_error(exc)}
+        refusal.update({"failed_rules": ["B7"]} if ok_key == "passed" else {"rule": "B7"})
+        return refusal
+    except Exception as exc:
+        # Details go to the operator's stderr log (stdout carries the MCP protocol).
+        print(redact_secrets(f"bark-gate mcp: {type(exc).__name__}: {exc}"), file=sys.stderr)
+        return {ok_key: False, "error": public_error(exc)}
+
+
 def run_stdio_mcp_server(base_dir: Path | None = None) -> None:
     """Run the bark-gate MCP server over stdio (requires optional `pip install 'bark-gate[mcp]'`)."""
     try:
         from mcp.server.fastmcp import FastMCP
     except ImportError as exc:
         raise SystemExit(
-            "MCP server requires the optional mcp extra. Install with: pip install -e '.[mcp]'"
+            "MCP server requires the mcp package, version 1.x (2.x removed the API it uses). "
+            "Install or repair with: pip install -e '.[mcp]'"
         ) from exc
 
     toolkit = MCPToolkit(base_dir=base_dir)
@@ -196,17 +214,14 @@ def run_stdio_mcp_server(base_dir: Path | None = None) -> None:
         size_class: str = "",
     ) -> dict[str, Any]:
         """Analyze a dog video/audio clip inside authorized roots and return gated 7-language translations."""
-        try:
-            return toolkit.analyze_dog_video(
-                media_path=media_path,
-                breed=breed,
-                age_stage=age_stage,
-                sex=sex,
-                neuter_status=neuter_status,
-                size_class=size_class or None,
-            )
-        except PathBoundaryError as exc:
-            return {"delivered": False, "error": str(exc), "rule": "B7"}
+        return _guarded(lambda: toolkit.analyze_dog_video(
+            media_path=media_path,
+            breed=breed,
+            age_stage=age_stage,
+            sex=sex,
+            neuter_status=neuter_status,
+            size_class=size_class or None,
+        ))
 
     @mcp.tool()
     def analyze_dog_video_url(
@@ -218,32 +233,23 @@ def run_stdio_mcp_server(base_dir: Path | None = None) -> None:
         size_class: str = "",
     ) -> dict[str, Any]:
         """Download and analyze a YouTube or public web dog video URL behind SSRF checks and the B1-B7 gate."""
-        try:
-            return toolkit.analyze_dog_video_url(
-                url=url,
-                breed=breed,
-                age_stage=age_stage,
-                sex=sex,
-                neuter_status=neuter_status,
-                size_class=size_class or None,
-            )
-        except URLSecurityError as exc:
-            return {"delivered": False, "error": str(exc), "rule": "B7"}
+        return _guarded(lambda: toolkit.analyze_dog_video_url(
+            url=url,
+            breed=breed,
+            age_stage=age_stage,
+            sex=sex,
+            neuter_status=neuter_status,
+            size_class=size_class or None,
+        ))
 
     @mcp.tool()
     def verify_translation_packet(packet_path: str) -> dict[str, Any]:
         """Run the independent B1-B7 gate over a saved translation packet JSON inside authorized roots."""
-        try:
-            return toolkit.verify_translation_packet(packet_path)
-        except PathBoundaryError as exc:
-            return {"passed": False, "error": str(exc), "failed_rules": ["B7"]}
+        return _guarded(lambda: toolkit.verify_translation_packet(packet_path), ok_key="passed")
 
     @mcp.tool()
     def translate_canine_packet(packet_path: str) -> dict[str, Any]:
         """Re-translate a saved canine packet into all 7 supported languages behind the B1-B7 gate."""
-        try:
-            return toolkit.translate_canine_packet(packet_path)
-        except PathBoundaryError as exc:
-            return {"delivered": False, "error": str(exc), "rule": "B7"}
+        return _guarded(lambda: toolkit.translate_canine_packet(packet_path))
 
     mcp.run(transport="stdio")

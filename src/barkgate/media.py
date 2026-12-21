@@ -58,6 +58,88 @@ def ytdlp_available() -> bool:
     return shutil.which("yt-dlp") is not None
 
 
+def _run_tool(cmd: list[str], problem: str) -> subprocess.CompletedProcess[str]:
+    """Run ffmpeg/ffprobe; on failure raise a message without the command line or local paths."""
+    proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+    if proc.returncode != 0:
+        raise RuntimeError(f"{problem} ({cmd[0]} exit {proc.returncode}). The file may be corrupt or unsupported.")
+    return proc
+
+
+# Tags that ffmpeg itself writes or that only describe the container format.
+_BENIGN_TAGS = frozenset(
+    {"major_brand", "minor_version", "compatible_brands", "encoder", "language", "vendor_id", "duration"}
+)
+_BENIGN_HANDLERS = frozenset({"VideoHandler", "SoundHandler"})
+
+
+def metadata_tags_present(path: Path) -> list[str]:
+    """List identifying metadata ffprobe finds in a file: GPS, device, dates, comments, data tracks."""
+    proc = _run_tool(
+        ["ffprobe", "-v", "error", "-show_format", "-show_streams", "-show_chapters", "-of", "json", str(path)],
+        "Could not inspect media metadata",
+    )
+    info = json.loads(proc.stdout)
+    found: set[str] = set()
+    for section in [info.get("format", {}), *info.get("streams", []), *info.get("chapters", [])]:
+        for key, value in (section.get("tags") or {}).items():
+            low = key.lower()
+            if low in _BENIGN_TAGS or (low == "handler_name" and value in _BENIGN_HANDLERS):
+                continue
+            found.add(key)
+    # Phones and action cameras keep a timed GPS log in a separate data track.
+    if any(s.get("codec_type") not in ("video", "audio") for s in info.get("streams", [])):
+        found.add("data_track")
+    return sorted(found)
+
+
+def strip_media_metadata(media_path: Path, out_dir: Path) -> Path | None:
+    """Remux the first video + audio track into a metadata-free copy (no re-encode).
+
+    Returns None if the clip can't be remuxed or anything identifying survives;
+    callers must then use keyframes and never fall back to the original file.
+    """
+    out_path = out_dir / f"stripped{media_path.suffix.lower()}"
+    try:
+        _run_tool(
+            [
+                "ffmpeg", "-y", "-v", "error", "-i", str(media_path),
+                # Explicit maps drop every data / subtitle / attachment track.
+                "-map", "0:v:0", "-map", "0:a:0?",
+                # Global, per-stream and chapter metadata.
+                "-map_metadata", "-1", "-map_metadata:s:v", "-1", "-map_metadata:s:a", "-1", "-map_chapters", "-1",
+                "-fflags", "+bitexact", "-c", "copy", str(out_path),
+            ],
+            "Could not strip media metadata",
+        )
+        if not metadata_tags_present(out_path):
+            return out_path
+    except (RuntimeError, ValueError):
+        pass
+    out_path.unlink(missing_ok=True)
+    return None
+
+
+def _wav_extra_chunks(path: Path) -> list[str]:
+    """Names of WAV chunks other than the audio itself (LIST/INFO, bext, iXML, id3 ...)."""
+    extra: list[str] = []
+    with path.open("rb") as fh:
+        fh.seek(12)  # RIFF <size> WAVE
+        while len(header := fh.read(8)) == 8:
+            name, size = struct.unpack("<4sI", header)
+            if name not in (b"fmt ", b"data", b"fact"):
+                extra.append(name.decode("latin-1").strip())
+            fh.seek(size + (size & 1), 1)  # chunks are padded to even length
+    return extra
+
+
+def _rewrite_wav(src: Path, dest: Path) -> None:
+    """Copy only the audio samples of a WAV, leaving every metadata chunk behind."""
+    with wave.open(str(src), "rb") as rf, wave.open(str(dest), "wb") as wf:
+        wf.setparams(rf.getparams())
+        wf.writeframes(rf.readframes(rf.getnframes()))
+
+
 def is_remote_url(value: str) -> bool:
     low = (value or "").strip().lower()
     return low.startswith("http://") or low.startswith("https://")
@@ -244,10 +326,13 @@ def extract_media_and_audio(
     media_path: Path,
     safe_relpath: str,
     work_dir: Path | None = None,
-) -> tuple[MediaManifest, Path, list[Path], dict[str, Any]]:
+) -> tuple[MediaManifest, Path, list[Path], dict[str, Any], Path | None]:
     """Inspect a video or WAV clip, strip metadata, extract 16 kHz mono WAV & keyframes.
 
-    Returns (manifest, wav_path, keyframe_paths, sidecar_meta).
+    Returns (manifest, wav_path, keyframe_paths, sidecar_meta, upload_path).
+    upload_path is a verified metadata-free copy of a video - the only version
+    of the clip a live provider may receive - or None when there isn't one.
+    manifest.exif_* reports what was actually found in the derived files.
     """
     if not media_path.exists():
         raise FileNotFoundError(f"Media file does not exist: {safe_relpath}")
@@ -267,6 +352,14 @@ def extract_media_and_audio(
             n_frames = wf.getnframes()
             duration = round(n_frames / max(sr, 1), 3)
         kf_count = int(sidecar.get("keyframe_count", 4))
+        wav_path = media_path
+        leftover = _wav_extra_chunks(media_path)
+        if leftover:
+            clean_dir = Path(work_dir) if work_dir else Path(tempfile.mkdtemp(prefix="barkgate_media_"))
+            clean_dir.mkdir(parents=True, exist_ok=True)
+            wav_path = clean_dir / f"{clip_id}.wav"
+            _rewrite_wav(media_path, wav_path)
+            leftover = _wav_extra_chunks(wav_path)
         manifest = MediaManifest(
             clip_id=clip_id,
             source_relpath=safe_relpath,
@@ -275,10 +368,10 @@ def extract_media_and_audio(
             duration_sec=duration,
             audio_sample_rate=sr,
             keyframe_count=kf_count,
-            exif_stripped=True,
-            exif_tags_present=[],
+            exif_stripped=not leftover,
+            exif_tags_present=leftover,
         )
-        return manifest, media_path, [], sidecar
+        return manifest, wav_path, [], sidecar, None
 
     if ext in SUPPORTED_VIDEO_EXTS:
         if not ffmpeg_available():
@@ -291,7 +384,7 @@ def extract_media_and_audio(
         wav_path = out_dir / f"{clip_id}.wav"
 
         # Probe duration via ffprobe
-        probe = subprocess.run(
+        probe = _run_tool(
             [
                 "ffprobe",
                 "-v",
@@ -302,9 +395,7 @@ def extract_media_and_audio(
                 "default=noprint_wrappers=1:nokey=1",
                 str(media_path),
             ],
-            capture_output=True,
-            text=True,
-            check=True,
+            "Could not read this video",
         )
         duration = round(float(probe.stdout.strip() or "0.0"), 3)
 
@@ -328,7 +419,7 @@ def extract_media_and_audio(
 
         # Extract 16 kHz mono WAV with all container metadata/EXIF stripped (-map_metadata -1)
         if has_audio:
-            subprocess.run(
+            _run_tool(
                 [
                     "ffmpeg",
                     "-y",
@@ -345,14 +436,13 @@ def extract_media_and_audio(
                     "s16",
                     str(wav_path),
                 ],
-                capture_output=True,
-                check=True,
+                "Could not decode the audio track",
             )
 
         # Sample up to 6 keyframes evenly spaced across the clip
         fps = max(0.5, min(2.0, 6.0 / max(duration, 1.0)))
         kf_pattern = out_dir / "frame_%02d.jpg"
-        subprocess.run(
+        _run_tool(
             [
                 "ffmpeg",
                 "-y",
@@ -366,10 +456,13 @@ def extract_media_and_audio(
                 "6",
                 str(kf_pattern),
             ],
-            capture_output=True,
-            check=True,
+            "Could not extract video frames",
         )
         keyframes = sorted(out_dir.glob("frame_*.jpg"))
+        upload_path = strip_media_metadata(media_path, out_dir)
+        # Measured, not assumed: check every derived file that is analysed or sent.
+        derived = [wav_path, *keyframes, *([upload_path] if upload_path else [])]
+        leftover = sorted({tag for f in derived for tag in metadata_tags_present(f)})
         manifest = MediaManifest(
             clip_id=clip_id,
             source_relpath=safe_relpath,
@@ -378,10 +471,10 @@ def extract_media_and_audio(
             duration_sec=duration,
             audio_sample_rate=16000,
             keyframe_count=len(keyframes),
-            exif_stripped=True,
-            exif_tags_present=[],
+            exif_stripped=not leftover,
+            exif_tags_present=leftover,
         )
-        return manifest, wav_path, keyframes, sidecar
+        return manifest, wav_path, keyframes, sidecar, upload_path
 
     raise ValueError(f"Unsupported media format: {ext!r}")
 

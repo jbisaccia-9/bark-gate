@@ -30,6 +30,13 @@ SECRET_PATTERNS = (
     re.compile(r"sk-ant-[0-9A-Za-z\-_]{16,}"),
     re.compile(r"sk-[0-9A-Za-z\-_]{20,}"),
     re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:fx"),
+    # Same families scripts/prepush_guard.sh blocks: GitHub, AWS, Slack, JWT, PEM.
+    re.compile(r"gh[oprsu]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"),
+    re.compile(r"(?:AKIA|ASIA)[A-Z0-9]{16}"),
+    re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]*)?"),
+    # The whole block when its END line is present, so redaction removes the key body too.
+    re.compile(r"-{5}BEGIN [A-Z ]*PRIVATE KEY-{5}(?:[\s\S]*?-{5}END [A-Z ]*PRIVATE KEY-{5})?"),
     re.compile(r"(?i)(api[_-]?key|secret|bearer|token)[ \t]*[:=][ \t]*['\"]?[A-Za-z0-9_\-]{12,}"),
 )
 
@@ -57,8 +64,14 @@ def _is_blocked_ip(ip_str: str) -> bool:
         ip = ipaddress.ip_address(ip_str)
     except ValueError:
         return True
+    # 6to4 / Teredo addresses embed an IPv4 target the checks below can't see.
+    if isinstance(ip, ipaddress.IPv6Address) and (ip.sixtofour or ip.teredo):
+        return True
     return bool(
-        ip.is_private
+        # Allow public addresses only. is_private alone misses shared address
+        # space (100.64.0.0/10), which includes a cloud metadata endpoint.
+        not ip.is_global
+        or ip.is_private
         or ip.is_loopback
         or ip.is_link_local
         or ip.is_multicast
@@ -120,8 +133,11 @@ def validate_media_url(
     if resolve_dns:
         try:
             infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
-        except OSError:
-            infos = []
+        except (OSError, UnicodeError) as exc:
+            # Fail closed: an address we could not check is not one we may fetch.
+            raise URLSecurityError(f"Hostname {host!r} could not be resolved; refused.") from exc
+        if not infos:
+            raise URLSecurityError(f"Hostname {host!r} could not be resolved; refused.")
         for info in infos:
             ip_addr = info[4][0]
             if _is_blocked_ip(ip_addr):
@@ -347,3 +363,22 @@ def redact_secrets(text: str, env: dict[str, str] | None = None) -> str:
     for pat in SECRET_PATTERNS:
         out = pat.sub("<REDACTED:SECRET>", out)
     return out
+
+
+# Any absolute POSIX or Windows path (but not the path part of a URL).
+_ANY_ABS_PATH = re.compile(r"(?<![\w:/.])/(?:[^\s/'\"]+/)+[^\s'\"]*|\b[A-Za-z]:\\[^\s'\"]+")
+
+
+def public_error(exc: BaseException) -> str:
+    """Error text that is safe to return to a web or MCP client.
+
+    bark-gate's own ValueError/RuntimeError/security messages explain what to
+    fix, so they pass through with secrets and absolute paths removed. Anything
+    else (subprocess, OS and library errors) can embed local paths or full
+    command lines, so the client only learns the error type.
+    """
+    own_not_found = isinstance(exc, FileNotFoundError) and exc.errno is None
+    own_security = isinstance(exc, (PathBoundaryError, URLSecurityError))
+    if own_not_found or own_security or isinstance(exc, (ValueError, RuntimeError)):
+        return _ANY_ABS_PATH.sub("<path>", redact_secrets(str(exc)))
+    return f"Analysis failed ({type(exc).__name__}). See the bark-gate log for details."

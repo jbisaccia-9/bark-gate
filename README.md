@@ -67,14 +67,19 @@ For real video containers (`.mp4`, `.mov`, `.webm`, `.mkv`, `.ogv`), install `ff
 16 kHz WAV audio, and sample keyframes. For **YouTube / web-page video URLs**,
 install `yt-dlp` (`pip install -e ".[url]"` or `brew install yt-dlp`); direct
 `.mp4`/`.mov`/`.webm`/`.wav` URLs download natively with stdlib HTTP behind
-strict SSRF checks (blocking `file://`, private/loopback/cloud-metadata IPs,
-embedded credentials, and optional `BARKGATE_ALLOWED_URL_HOSTS`).
+strict SSRF checks (blocking `file://`, every non-public IP including
+cloud-metadata addresses, hostnames that don't resolve, embedded credentials,
+and optional `BARKGATE_ALLOWED_URL_HOSTS`).
+
+The web UI refuses requests made by other websites: it checks the `Host` and
+`Origin` headers and only accepts JSON posts. It has no login, so keep it on
+localhost.
 
 ### Optional external APIs (configured by environment variable name only)
 
 - **Multimodal vision/video (`BARKGATE_PROVIDER`):** `scripted` (default, zero
-  keys), `gemini` (`GEMINI_API_KEY`; sends the clip itself when it is 14 MB or
-  smaller, otherwise sampled keyframes), `anthropic` (`ANTHROPIC_API_KEY`;
+  keys), `gemini` (`GEMINI_API_KEY`; sends a metadata-stripped copy of the clip
+  when it is 14 MB or smaller, otherwise sampled keyframes), `anthropic` (`ANTHROPIC_API_KEY`;
   keyframes + acoustic telemetry), or `openai` (`OPENAI_API_KEY`; keyframes +
   acoustic telemetry). Claude and OpenAI replies are constrained to a strict
   JSON schema of the allowed DogFACS labels. Live calls wait up to
@@ -249,9 +254,14 @@ that each counterexample fails **strictly for its own single rule**.
   acoustic summaries are sent to whichever provider you explicitly enable
   (`gemini`, `anthropic`, or `openai`); English translation strings go to DeepL
   or Google Translate if enabled; breed names go to TheDogAPI if enabled.
-  EXIF/GPS tags are stripped prior to analysis, API keys are read from
-  environment variables at call time only, and `redact_secrets()` strips key
-  patterns before logging errors.
+  Providers never receive the original file. They get a remuxed copy or
+  keyframes with GPS, device, date and comment tags and data tracks removed.
+  bark-gate checks those files with `ffprobe` and records the result in the
+  packet for B7; if a clean copy can't be made, only keyframes are sent. Your
+  original stays in `uploads/` untouched. API keys are read from environment
+  variables at call time only, and `redact_secrets()` strips key patterns
+  before logging errors. See [SECURITY.md](SECURITY.md) for limits and
+  reporting.
 
 ## What's here
 
@@ -276,12 +286,13 @@ src/barkgate/
   serve.py, static/  localhost-only stdlib upload & inspection web UI
   __main__.py        CLI (`seed`, `demo`, `counterexamples`, `check`, `check-dir`, `analyze`, `breeds`, `mcp`, `serve`)
 scripts/
+  prepush_guard.sh   blocks secrets and recordings in any commit being pushed (git hook + CI)
   build_site.py      builds docs/index.html static replay (tested for freshness in CI)
   make_results.py    regenerates RESULTS.md solely from captured command output
   run_known_answers.py  runs the real-clip known-answer set (evals/) against any providers; not in CI
 evals/
   known_answers.json pre-registered labels for 39 real clips; RESULTS_*.md run reports; NOTES.md the fix-by-fix history
-tests/               unit, DSP, calibration, isolated counterexample, secret-hygiene, MCP path-jail, and site freshness tests
+tests/               unit, DSP, calibration, isolated counterexample, secret-hygiene, metadata-stripping, MCP, web UI, push-guard, and site freshness tests
 ```
 
 ## Scope, stated honestly

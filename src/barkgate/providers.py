@@ -133,7 +133,7 @@ def _parse_json_block(text: str) -> dict[str, Any]:
 
 
 def _extract_gemini(
-    media_path: Path,
+    upload_path: Path | None,
     keyframes: list[Path],
     acoustics: AcousticFeatures,
     profile: DogProfile,
@@ -154,10 +154,12 @@ def _extract_gemini(
     ]
     # Gemini's advantage is native video+audio understanding, so send the clip
     # itself when it fits inline; otherwise fall back to sampled keyframes.
-    mime = _VIDEO_MIME.get(media_path.suffix.lower())
-    if mime and media_path.stat().st_size <= GEMINI_INLINE_VIDEO_MAX_BYTES:
+    # upload_path is the metadata-stripped copy, never the original file, which
+    # can carry GPS coordinates and device details.
+    mime = _VIDEO_MIME.get(upload_path.suffix.lower()) if upload_path else None
+    if upload_path and mime and upload_path.stat().st_size <= GEMINI_INLINE_VIDEO_MAX_BYTES:
         parts.append(
-            {"inline_data": {"mime_type": mime, "data": base64.b64encode(media_path.read_bytes()).decode("ascii")}}
+            {"inline_data": {"mime_type": mime, "data": base64.b64encode(upload_path.read_bytes()).decode("ascii")}}
         )
     else:
         for kf in keyframes[:4]:
@@ -416,8 +418,13 @@ def extract_visual_cues(
     acoustics: AcousticFeatures,
     profile: DogProfile,
     config: AppConfig,
+    upload_path: Path | None = None,
 ) -> tuple[VisualCues, dict[str, Any]]:
-    """Extract DogFACS visual cues using the configured provider, with safe scripted default."""
+    """Extract DogFACS visual cues using the configured provider, with safe scripted default.
+
+    media_path (the original) is only hashed for the cache key. upload_path is
+    the metadata-stripped copy; without one, Gemini gets keyframes instead.
+    """
     provider = config.provider
     meta: dict[str, Any] = {"requested_provider": provider, "used_provider": "scripted", "egress": False}
 
@@ -432,7 +439,7 @@ def extract_visual_cues(
 
     live = None
     if provider == "gemini" and config.has_gemini_key:
-        live = (config.gemini_model, lambda: _extract_gemini(media_path, keyframes, acoustics, profile, config.gemini_model))
+        live = (config.gemini_model, lambda: _extract_gemini(upload_path, keyframes, acoustics, profile, config.gemini_model))
     elif provider == "anthropic" and config.has_anthropic_key and keyframes:
         live = (config.anthropic_model, lambda: _extract_anthropic(keyframes, acoustics, profile, config.anthropic_model))
     elif provider == "openai" and config.has_openai_key and keyframes:
