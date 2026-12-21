@@ -356,6 +356,15 @@ def _is_openai_reasoning_model(model: str) -> bool:
     return not m.startswith(("gpt-4", "gpt-3", "chatgpt-4"))
 
 
+def _audio_can_pass_b1(ac: AcousticFeatures) -> bool:
+    """Mirror of the gate's B1 signal checks that depend only on the audio."""
+    from .gate import SINGLE_BURST_MIN_HNR_DB  # local import: gate is heavier and imports confidence
+
+    if ac.bark_count < 1 or ac.f0_mean_hz <= 0.0:
+        return False
+    return not (ac.bark_count == 1 and ac.hnr_db < SINGLE_BURST_MIN_HNR_DB)
+
+
 # Bump when keyframe extraction changes, so old cache entries stop matching.
 VISION_CACHE_VERSION = "1"
 
@@ -411,6 +420,15 @@ def extract_visual_cues(
     """Extract DogFACS visual cues using the configured provider, with safe scripted default."""
     provider = config.provider
     meta: dict[str, Any] = {"requested_provider": provider, "used_provider": "scripted", "egress": False}
+
+    # Don't pay for vision on a clip the gate will refuse anyway: with no usable
+    # vocalization, B1 rejects it whatever the video shows. (In one eval run, 5
+    # of 8 paid calls were spent on such clips.)
+    if provider in ("gemini", "anthropic", "openai") and not _audio_can_pass_b1(acoustics):
+        meta["fallback_reason"] = (
+            "skipped: no usable dog vocalization in the audio (B1 will refuse it), so no paid vision call was made"
+        )
+        provider = "scripted"
 
     live = None
     if provider == "gemini" and config.has_gemini_key:

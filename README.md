@@ -119,7 +119,7 @@ closed: see *How confidence is capped* below. **Recommended live setup:
 
 ### Known-answer clip set
 
-[`evals/known_answers.json`](evals/known_answers.json) lists 23 real, openly
+[`evals/known_answers.json`](evals/known_answers.json) lists 31 real, openly
 licensed Wikimedia Commons clips, each credited to its author. Every clip has
 an expected outcome: the uploader's title or description, cross-checked
 against six sampled frames (labels written with Claude Code, not by a dog
@@ -300,7 +300,48 @@ Tuning results, the seeded demo and the counterexamples are unchanged. Live
 providers were *not* re-run for this change: the cue cache is still mostly
 empty, so a full live pass would cost about 46 new paid calls. Both
 `heldout2` fixes were made after seeing it, so these numbers aren't clean
-held-out results any more. The next honest test needs a `heldout3`.
+held-out results any more.
+
+#### Third held-out set (`heldout3`): the current honest number
+
+Eight more Commons clips, labelled and
+[committed](evals/known_answers.json) before any run, all scored:
+
+- two pug-litter greetings: puppies swarming a man as he comes in
+  (`greeting_excitement` or play; same litter, so not independent)
+- five "claim nothing" clips: quiet dogs at a distance, a dog chasing an
+  animal, a dog near swans, and a pointing-dog trial whose only tonal sound
+  is a handler's whistle
+- a pug puppy with no audio track (must be refused on B1)
+
+One run, 1 repeat ([full results](evals/RESULTS_heldout3.md)):
+
+| provider | `heldout3` (never tuned on) |
+|---|---|
+| offline (audio only) | **5/8** |
+| `gemini-3.8-flash` | **7/8** |
+| `claude-sonnet-5-5` | **6/8** |
+
+The whole live check cost 16 calls. Claude: 23,157 input and 878 output
+tokens, about $0.06. Gemini: 27,563 input and 6,731 output tokens.
+
+What it showed:
+
+- **The whistle fooled everyone.** Its pitch read exactly 1,454.5 Hz, the
+  pitch tracker's ceiling, which means tracking failed. "Flat + rough" then
+  defaulted to `territorial_alert` for every provider. A pitch pinned at the
+  ceiling looks like a "not a dog" signal (panting and wind came close too).
+- **Video rescued the greetings.** The man's voice and laughter appear to dominate the
+  pug clips (measured pitch 361 Hz, far below a pug puppy's yips), so the
+  audio read low and harsh, i.e. territorial. Gemini corrected both clips to
+  play; Claude corrected one.
+- **Quiet scenes were refused correctly** by every provider.
+- **Cost fix found here:** 5 of the 8 paid vision calls went to clips that
+  B1 refuses on the audio alone. Live vision is now skipped for those clips:
+  no result changes, and no calls are spent on them.
+
+Gaps that remain: greeting is covered only by one litter, and pain, fear
+and resource guarding still have no clips.
 
 Known gaps: Commons has no openly licensed clips of pain, resource guarding,
 fear, or greeting with clean dog audio. This is a small smoke-test set, not a
@@ -309,7 +350,7 @@ benchmark.
 ```bash
 python scripts/run_known_answers.py                                   # offline, free
 python scripts/run_known_answers.py --providers gemini,anthropic --max-live-calls 50   # live, paid
-python scripts/run_known_answers.py --split heldout2                  # only the never-tuned-on clips
+python scripts/run_known_answers.py --split heldout3 --out evals/RESULTS_heldout3.md   # never-tuned-on clips
 ```
 
 The runner caches live visual cues in `uploads/known/.vision_cache/`, so

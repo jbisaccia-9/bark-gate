@@ -477,3 +477,25 @@ def test_vision_cache_reuses_answers_and_misses_on_any_change(tmp_path, monkeypa
     run()
     run()
     assert len(calls) == 4
+
+
+def test_no_paid_vision_call_for_a_clip_b1_will_refuse(tmp_path, monkeypatch):
+    # Silence / a single breath is refused on B1 whatever the video shows, so
+    # paying a live provider to look at it is wasted money.
+    from barkgate import providers
+    from barkgate.config import load_config
+
+    frames, ac, prof = _fake_inputs(tmp_path)
+    media = tmp_path / "data" / "clips" / "02-gsd-adult-territorial.wav"
+    monkeypatch.setenv("BARKGATE_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-not-a-real-key")
+    calls = []
+    monkeypatch.setattr(providers, "_extract_anthropic", lambda *a, **k: calls.append(1) or {})
+    cfg = load_config()
+
+    for silent in ({"bark_count": 0, "f0_mean_hz": 0.0}, {"bark_count": 1, "hnr_db": -1.4}):
+        quiet = type(ac).from_dict({**ac.to_dict(), **silent})
+        _, meta = providers.extract_visual_cues(media_path=media, keyframes=frames, sidecar={}, acoustics=quiet, profile=prof, config=cfg)
+        assert meta["used_provider"] == "scripted" and meta["egress"] is False
+        assert "no paid vision call" in meta["fallback_reason"]
+    assert calls == []

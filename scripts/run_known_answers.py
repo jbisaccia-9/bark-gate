@@ -121,6 +121,7 @@ def main() -> int:
     ap.add_argument("--split", choices=("all", "tuning", "heldout", "heldout2", "heldout3"), default="all")
     ap.add_argument("--no-cache", action="store_true", help="ignore cached visual cues and call live providers again")
     ap.add_argument("--max-live-calls", type=int, default=30, help="abort before making more paid calls than this")
+    ap.add_argument("--out", type=Path, default=REPORT, help="report path (default evals/RESULTS_known_answers.md)")
     args = ap.parse_args()
 
     for flag, var in (("gemini_model", "BARKGATE_GEMINI_MODEL"), ("anthropic_model", "BARKGATE_ANTHROPIC_MODEL"), ("openai_model", "BARKGATE_OPENAI_MODEL")):
@@ -204,7 +205,7 @@ def main() -> int:
 
     _print_spend(spend)
     _write_report(rows, providers, args, clips, spend)
-    print(f"\nwrote {REPORT.relative_to(ROOT)}")
+    print(f"\nwrote {args.out}")
     return 0
 
 
@@ -273,7 +274,7 @@ def _write_report(rows: list[dict], providers: list[str], args, clips: list[dict
     out += ["", "## Clip credits", ""]
     for c in clips:
         out.append(f"- [{c['title']}]({c['page_url']}) by {c['author']}, {c['license']}")
-    REPORT.write_text("\n".join(out) + "\n", encoding="utf-8")
+    args.out.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
