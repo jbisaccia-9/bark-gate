@@ -390,6 +390,26 @@ confirmed the context) and committed before any run:
 
 Neither is a greeting, so greeting coverage is still the open gap.
 
+First run (offline, then live with 1 repeat; 4 paid calls, about 3 cents;
+Gemini 9,788 input / 1,522 output tokens, Claude 10,566 / 210):
+
+| clip | offline | Gemini 3.8 Flash | Claude Sonnet 5.5 |
+|---|---|---|---|
+| `beagle-barks-at-egret` | ✅ `territorial_alert` | ✅ | ✅ |
+| `beagle-begging-at-grill` | ❌ `separation_distress` | ❌ (59%) | ❌ (59%) |
+
+- **The egret clip exposed a bug.** Its first offline run was refused on B1,
+  because the human-voice filter had discarded the beagle's low bays. The
+  filter was reverted (see above) and these numbers are from after that.
+  Because the fix came after seeing the clip, `own` is not a clean test.
+- **The grill clip is a known limit, not a bug.** Begging whines are long,
+  tonal and high, a second or so apart, which is exactly what the distress
+  rule looks for. Both vision models saw a happy dog (relaxed ears, soft
+  eyes, relaxed open mouth, loose wag). That only lowered confidence from
+  63% to 59%; it didn't overturn the audio. The cue vocabulary also has no
+  way to say "looking up at a person, food nearby", which is what begging
+  looks like.
+
 Gaps that remain: greeting is covered only by one litter, and pain, fear
 and resource guarding still have no clips.
 
