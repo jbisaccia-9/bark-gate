@@ -15,6 +15,12 @@ from barkgate.models import CANONICAL_INTENTS
 
 MANIFEST = Path(__file__).resolve().parents[1] / "evals" / "known_answers.json"
 OPEN_LICENSES = re.compile(r"^(CC0|Public domain|CC BY(-SA)? [234]\.[05])")
+# The project owner's own recordings: kept in gitignored uploads/own/, never published.
+OWN_LICENSE = "private recording by the project owner, not redistributed"
+
+
+def _is_own(c):
+    return "local_file" in c
 
 
 def _clips():
@@ -30,7 +36,9 @@ def test_manifest_is_well_formed():
         assert re.fullmatch(r"[0-9a-f]{64}", c["sha256"]), c["id"]
         assert c["label_confidence"] in {"high", "medium", "low"}
         assert c["label_basis"].strip()
-        assert c["split"] in {"tuning", "heldout", "heldout2", "heldout3"}, c["id"]
+        assert c["split"] in {"tuning", "heldout", "heldout2", "heldout3", "own"}, c["id"]
+        # Own clips get their own split so they never mix into the Wikimedia numbers.
+        assert (c["split"] == "own") == _is_own(c), c["id"]
         exp = c["expected"]
         if exp["outcome"] == "translated":
             assert exp["accept_intents"], c["id"]
@@ -47,6 +55,9 @@ def test_manifest_is_well_formed():
 
 def test_every_clip_is_openly_licensed_and_credited():
     for c in _clips():
+        if _is_own(c):
+            assert c["license"] == OWN_LICENSE, c["id"]
+            continue
         assert OPEN_LICENSES.match(c["license"]), f"{c['id']}: {c['license']}"
         assert c["author"].strip(), c["id"]
         assert c["page_url"].startswith("https://commons.wikimedia.org/wiki/File:"), c["id"]
@@ -54,6 +65,8 @@ def test_every_clip_is_openly_licensed_and_credited():
 
 def test_every_clip_url_passes_barkgate_url_checks():
     for c in _clips():
+        if _is_own(c):
+            continue
         assert "?" not in c["file_url"], f"{c['id']}: strip tracking query strings"
         url, host = validate_media_url(c["file_url"], allowed_hosts=("wikimedia.org",), resolve_dns=False)
         assert host == "upload.wikimedia.org"
@@ -74,3 +87,13 @@ def test_heldout_splits_are_big_enough_and_disjoint():
     for c in clips:
         assert c["sha256"] not in seen, f"{c['id']} reuses the file of {seen[c['sha256']]}"
         seen[c["sha256"]] = c["id"]
+
+
+def test_own_clips_are_bare_filenames_with_no_urls():
+    # A bare filename can't point outside uploads/own/, and no URL means nothing to download or leak.
+    for c in _clips():
+        if not _is_own(c):
+            continue
+        name = c["local_file"]
+        assert name and "/" not in name and "\\" not in name and not name.startswith("."), c["id"]
+        assert "file_url" not in c and "page_url" not in c, c["id"]

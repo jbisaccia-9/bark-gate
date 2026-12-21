@@ -60,6 +60,7 @@ from barkgate.pipeline import analyze_clip  # noqa: E402
 
 MANIFEST = ROOT / "evals" / "known_answers.json"
 CACHE = ROOT / "uploads" / "known"
+OWN_DIR = ROOT / "uploads" / "own"  # owner's own clips (gitignored, never published)
 REPORT = ROOT / "evals" / "RESULTS_known_answers.md"
 
 
@@ -71,8 +72,24 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def fetch(clip: dict, cfg) -> Path:
-    """Return a verified local copy of the clip, downloading it if needed."""
+def fetch(clip: dict, cfg) -> Path | None:
+    """Return a verified local copy of the clip, downloading it if needed.
+
+    Clips with "local_file" are the project owner's own recordings. They live in
+    the gitignored uploads/own/ folder and are never downloaded or published.
+    Only the label and the sha256 fingerprint are committed. On a machine
+    without the file, the clip is skipped (returns None) instead of failing.
+    """
+    if "local_file" in clip:
+        own = OWN_DIR.resolve()
+        path = (own / clip["local_file"]).resolve()
+        if path.parent != own:  # bare filename only: no ../ or sub-folders
+            raise RuntimeError(f"{clip['id']}: local_file must be a plain filename in uploads/own/")
+        if not path.exists():
+            return None
+        if _sha256(path) != clip["sha256"]:
+            raise RuntimeError(f"{clip['id']}: sha256 mismatch - uploads/own/{path.name} is not the pre-registered file")
+        return path
     ext = Path(clip["file_url"].split("?")[0]).suffix.lower()
     cached = CACHE / f"{clip['id']}{ext}"
     if cached.exists() and _sha256(cached) == clip["sha256"]:
@@ -118,7 +135,7 @@ def main() -> int:
     ap.add_argument("--anthropic-model")
     ap.add_argument("--openai-model")
     ap.add_argument("--only", help="comma list of clip ids to run")
-    ap.add_argument("--split", choices=("all", "tuning", "heldout", "heldout2", "heldout3"), default="all")
+    ap.add_argument("--split", choices=("all", "tuning", "heldout", "heldout2", "heldout3", "own"), default="all")
     ap.add_argument("--no-cache", action="store_true", help="ignore cached visual cues and call live providers again")
     ap.add_argument("--max-live-calls", type=int, default=30, help="abort before making more paid calls than this")
     ap.add_argument("--out", type=Path, default=REPORT, help="report path (default evals/RESULTS_known_answers.md)")
@@ -145,8 +162,14 @@ def main() -> int:
     base_cfg = load_config()
     local = {}
     for c in clips:
-        local[c["id"]] = fetch(c, base_cfg)
-        time.sleep(2)  # be polite to Wikimedia between downloads
+        path = fetch(c, base_cfg)
+        if path is None:
+            print(f"skipped {c['id']}: uploads/own/{c['local_file']} is not on this machine")
+            continue
+        local[c["id"]] = path
+        if "local_file" not in c:
+            time.sleep(2)  # be polite to Wikimedia between downloads
+    clips = [c for c in clips if c["id"] in local]
 
     providers = [p.strip() for p in args.providers.split(",") if p.strip()]
     rows: list[dict] = []
@@ -169,7 +192,7 @@ def main() -> int:
                 dog = clip.get("dog", {})
                 packet = analyze_clip(
                     media_path=local[clip["id"]],
-                    safe_relpath=f"uploads/known/{local[clip['id']].name}",
+                    safe_relpath=local[clip["id"]].relative_to(ROOT).as_posix(),  # uploads/known/... or uploads/own/...
                     breed=dog.get("breed"),
                     size_class=dog.get("size_class"),
                     age_stage=dog.get("age_stage"),
@@ -273,7 +296,10 @@ def _write_report(rows: list[dict], providers: list[str], args, clips: list[dict
         out.append(f"| {r['provider']} | {r['split']} | {r['clip']}{tag} | {r['expected']} | {r['modal']} | {r['correct']}/{len(r['runs'])} | {r['consistency']} | {confs} |")
     out += ["", "## Clip credits", ""]
     for c in clips:
-        out.append(f"- [{c['title']}]({c['page_url']}) by {c['author']}, {c['license']}")
+        if "local_file" in c:
+            out.append(f"- {c['title']}: {c['author']}, {c['license']}")
+        else:
+            out.append(f"- [{c['title']}]({c['page_url']}) by {c['author']}, {c['license']}")
     args.out.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 

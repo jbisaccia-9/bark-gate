@@ -735,6 +735,52 @@
       "label_basis": "Pug puppy; the file has no audio track (ffprobe). Must be refused on B1.",
       "scored": true,
       "split": "heldout3"
+    },
+    {
+      "id": "beagle-begging-at-grill",
+      "title": "Beagle at the grill",
+      "local_file": "Good.MOV",
+      "author": "project owner",
+      "license": "private recording by the project owner, not redistributed",
+      "sha256": "50aca890ff0ccf6c5bc1bdc420b8d9f1e12b21673b7128d27c00e1820f1def52",
+      "dog": {
+        "breed": "beagle",
+        "size_class": "small",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "translated",
+        "accept_intents": [
+          "attention_demand"
+        ]
+      },
+      "label_confidence": "high",
+      "label_basis": "Owner's own 16 s recording, context confirmed by the owner: adult beagle sits in a yard looking up at the camera while meat is on a smoker beside it, giving a run of tonal whines/yips (~600-1000 Hz, falling) with tail wags and a lip lick. Begging for food = attention_demand.",
+      "scored": true,
+      "split": "own"
+    },
+    {
+      "id": "beagle-barks-at-egret",
+      "title": "Beagle on leash watching an egret",
+      "local_file": "ShortBark.MOV",
+      "author": "project owner",
+      "license": "private recording by the project owner, not redistributed",
+      "sha256": "f1b0dcd55a8d84395172c046c4ce6a9f33dfe66c10734a5e681400bf61c4d20d",
+      "dog": {
+        "breed": "beagle",
+        "size_class": "small",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "translated",
+        "accept_intents": [
+          "territorial_alert"
+        ]
+      },
+      "label_confidence": "medium",
+      "label_basis": "Owner's own 16 s recording, context confirmed by the owner: adult beagle on leash at a pond, fixed on an egret; ~10 s mostly quiet (wind), then short barks near the end. Alert barking at the bird; bark-gate has no prey-interest intent, so territorial_alert is the closest fit (medium confidence for that reason).",
+      "scored": true,
+      "split": "own"
     }
   ]
 }

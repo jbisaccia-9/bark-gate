@@ -390,6 +390,25 @@ the evidence lists them.
   were not re-run: the changed audio features invalidate cached cues, so a
   re-run would cost money.
 
+#### Owner's own clips (`own`)
+
+Wikimedia Commons has almost no greeting videos with audible dogs, so the
+eval can now also use the project owner's own phone recordings. They live in
+`uploads/own/`, which is gitignored, so the videos are never published. The
+manifest holds only the label, a filename and a SHA-256 fingerprint. A
+swapped file fails the fingerprint check. On a machine without the files,
+these clips are skipped.
+
+The first two are from an adult beagle. They were labelled (and the owner
+confirmed the context) and committed before any run:
+
+| clip | what happens | expected |
+|---|---|---|
+| `beagle-begging-at-grill` | sits by a smoker with meat on it, whining and yipping up at the camera | `attention_demand` |
+| `beagle-barks-at-egret` | on leash at a pond, quiet, then short barks at an egret | `territorial_alert` (closest fit; no prey intent exists) |
+
+Neither is a greeting, so greeting coverage is still the open gap.
+
 Gaps that remain: greeting is covered only by one litter, and pain, fear
 and resource guarding still have no clips.
 
