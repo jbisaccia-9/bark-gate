@@ -422,3 +422,58 @@ def test_openai_refusal_is_reported(tmp_path, monkeypatch):
     reply = {"choices": [{"finish_reason": "stop", "message": {"content": None, "refusal": "can't help"}}]}
     with pytest.raises(RuntimeError, match="declined"):
         _capture_request(monkeypatch, providers._extract_openai, frames, ac, prof, "gpt-5.4-mini", reply=reply)
+
+
+def test_claude_thinking_is_turned_off_where_the_model_allows_it(tmp_path, monkeypatch):
+    # Thinking tokens are billed as output; a fixed-schema extraction doesn't need them.
+    from barkgate import providers
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-not-a-real-key")
+    frames, ac, prof = _fake_inputs(tmp_path)
+    reply = {"stop_reason": "end_turn", "content": [{"type": "text", "text": _CUES}], "usage": {"input_tokens": 900, "output_tokens": 80}}
+    out, sent = _capture_request(monkeypatch, providers._extract_anthropic, frames, ac, prof, "claude-sonnet-5-5", reply=reply)
+    assert sent["thinking"] == {"type": "between_tools"}  # Sonnet 5.5 rejects "disabled"
+    assert out["_usage"] == {"input_tokens": 900, "output_tokens": 80}
+    _, sent = _capture_request(monkeypatch, providers._extract_anthropic, frames, ac, prof, "claude-haiku-5-5", reply=reply)
+    assert sent["thinking"] == {"type": "disabled"}
+    _, sent = _capture_request(monkeypatch, providers._extract_anthropic, frames, ac, prof, "claude-opus-5-5", reply=reply)
+    assert "thinking" not in sent  # Opus 5.5 can't disable thinking; sending it would 400
+
+
+def test_vision_cache_reuses_answers_and_misses_on_any_change(tmp_path, monkeypatch):
+    # Re-scoring an unchanged clip must not pay for a second live call.
+    from barkgate import providers
+    from barkgate.config import load_config
+
+    frames, ac, prof = _fake_inputs(tmp_path)
+    media = tmp_path / "data" / "clips" / "02-gsd-adult-territorial.wav"
+    monkeypatch.setenv("BARKGATE_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-not-a-real-key")
+    monkeypatch.setenv("BARKGATE_VISION_CACHE_DIR", str(tmp_path / "cache"))
+    calls = []
+
+    def fake_extract(*_a, **_k):
+        calls.append(1)
+        import json
+        return dict(json.loads(_CUES), _usage={"input_tokens": 900, "output_tokens": 80})
+
+    monkeypatch.setattr(providers, "_extract_anthropic", fake_extract)
+    cfg = load_config()
+    run = lambda: providers.extract_visual_cues(media_path=media, keyframes=frames, sidecar={}, acoustics=ac, profile=prof, config=cfg)
+
+    vis1, meta1 = run()
+    vis2, meta2 = run()
+    assert len(calls) == 1
+    assert (meta1["vision_cache"], meta2["vision_cache"]) == ("miss", "hit")
+    assert meta1["usage"]["output_tokens"] == 80 and meta1["egress"] is True
+    assert meta2["egress"] is False and meta2["used_provider"].startswith("anthropic")
+    assert vis1.to_dict() == vis2.to_dict()
+
+    monkeypatch.setenv("BARKGATE_VISION_CACHE_TAG", "r1")  # e.g. a second repeat
+    run()
+    assert len(calls) == 2
+
+    monkeypatch.delenv("BARKGATE_VISION_CACHE_DIR")  # caching is opt-in
+    run()
+    run()
+    assert len(calls) == 4

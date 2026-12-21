@@ -7,11 +7,18 @@ Supported providers:
 - openai: OpenAI Chat Completions Vision API (keyframes + acoustic telemetry)
 
 API keys are read from os.environ at call time only and never copied into packets or logs.
+
+Cost controls (live calls cost money):
+- Optional on-disk cache of extracted visual cues (BARKGATE_VISION_CACHE_DIR). The
+  key covers everything sent to the model, so re-scoring an unchanged clip after
+  a scoring-only code change never calls the API again. Off unless set.
+- Token usage from each live call is recorded in provider_meta["usage"].
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import time
@@ -174,7 +181,14 @@ def _extract_gemini(
     )
     payload = _post_json(req)
     text = payload["candidates"][0]["content"]["parts"][0]["text"]
-    return _parse_json_block(text)
+    out = _parse_json_block(text)
+    um = payload.get("usageMetadata") or {}
+    out["_usage"] = {
+        "input_tokens": um.get("promptTokenCount", 0),
+        # Gemini reports thinking separately; both are billed as output.
+        "output_tokens": um.get("candidatesTokenCount", 0) + um.get("thoughtsTokenCount", 0),
+    }
+    return out
 
 
 def _extract_anthropic(
@@ -210,26 +224,30 @@ def _extract_anthropic(
         }
     )
 
-    body = json.dumps(
-        {
-            "model": model,
-            # Current Claude models think before answering and the thinking
-            # counts against max_tokens - 512 left no room for the JSON (it
-            # was cut off after 457 thinking tokens). 16000 is a ceiling, not
-            # a cost: you pay only for tokens actually produced.
-            "max_tokens": 16000,
-            "output_config": {
-                # Thinking can't be turned off on these models; "low" effort
-                # keeps it short, which suits a quick visual classification.
-                "effort": "low",
-                "format": {"type": "json_schema", "schema": VISUAL_CUES_SCHEMA},
-            },
-            # If a safety classifier declines, the API re-runs the request on a
-            # suitable fallback model instead of returning nothing.
-            "fallbacks": "default",
-            "messages": [{"role": "user", "content": content}],
-        }
-    ).encode("utf-8")
+    request: dict[str, Any] = {
+        "model": model,
+        # Current Claude models may think before answering and the thinking
+        # counts against max_tokens - 512 left no room for the JSON (it was
+        # cut off after 457 thinking tokens). 16000 is a ceiling, not a cost:
+        # you pay only for tokens actually produced.
+        "max_tokens": 16000,
+        "output_config": {
+            # "low" effort keeps any thinking short - this is a quick visual
+            # classification, not a reasoning task.
+            "effort": "low",
+            "format": {"type": "json_schema", "schema": VISUAL_CUES_SCHEMA},
+        },
+        # If a safety classifier declines, the API re-runs the request on a
+        # suitable fallback model instead of returning nothing.
+        "fallbacks": "default",
+        "messages": [{"role": "user", "content": content}],
+    }
+    thinking = _anthropic_thinking_off(model)
+    if thinking:
+        # Thinking tokens are billed as output and were most of each call's
+        # cost; filling in a fixed JSON schema from 4 frames doesn't need them.
+        request["thinking"] = thinking
+    body = json.dumps(request).encode("utf-8")
     req = urllib.request.Request(
         "https://api.anthropic.com/v1/messages",
         data=body,
@@ -250,7 +268,26 @@ def _extract_anthropic(
     # The reply can contain thinking blocks before the answer; only "text"
     # blocks hold the JSON, so join those and ignore everything else.
     text = "".join(b.get("text", "") for b in payload.get("content", []) if b.get("type") == "text")
-    return _parse_json_block(text)
+    out = _parse_json_block(text)
+    u = payload.get("usage") or {}
+    out["_usage"] = {"input_tokens": u.get("input_tokens", 0), "output_tokens": u.get("output_tokens", 0)}
+    return out
+
+
+def _anthropic_thinking_off(model: str) -> dict[str, str] | None:
+    """The request field that turns thinking off for this model, or None if it can't be.
+
+    Each model family spells this differently, and a wrong value is a 400:
+    Sonnet 5.5 rejects {"type": "disabled"} and uses "between_tools" instead;
+    Haiku 5.5 accepts "disabled" (at effort high or below, which "low" is);
+    Opus 5.5 can't turn thinking off at all - only effort lowers it.
+    """
+    m = model.lower()
+    if m.startswith("claude-sonnet-5-5"):
+        return {"type": "between_tools"}
+    if m.startswith("claude-haiku-5-5"):
+        return {"type": "disabled"}
+    return None
 
 
 def _extract_openai(
@@ -307,13 +344,59 @@ def _extract_openai(
         raise RuntimeError(f"OpenAI model declined the request: {message['refusal']}")
     if choice.get("finish_reason") == "length":
         raise RuntimeError("OpenAI model hit max_completion_tokens before finishing the JSON answer.")
-    return _parse_json_block(message.get("content") or "")
+    out = _parse_json_block(message.get("content") or "")
+    u = payload.get("usage") or {}
+    out["_usage"] = {"input_tokens": u.get("prompt_tokens", 0), "output_tokens": u.get("completion_tokens", 0)}
+    return out
 
 
 def _is_openai_reasoning_model(model: str) -> bool:
     """gpt-4.x / gpt-4o / gpt-3.5 are non-reasoning; gpt-5+, gpt-6+ and o-series reason."""
     m = model.lower()
     return not m.startswith(("gpt-4", "gpt-3", "chatgpt-4"))
+
+
+# Bump when keyframe extraction changes, so old cache entries stop matching.
+VISION_CACHE_VERSION = "1"
+
+
+def _vision_cache_file(
+    provider: str,
+    model: str,
+    media_path: Path,
+    keyframes: list[Path],
+    acoustics: AcousticFeatures,
+    profile: DogProfile,
+) -> Path | None:
+    """Cache location for this exact request, or None when caching is off.
+
+    The key is a SHA-256 over everything that shapes the model's answer:
+    provider, model, prompt, schema, the dog profile hint, the acoustic values
+    quoted in the prompt, and the clip's own bytes. Change any of them and the
+    cache misses, so a stale answer is never reused. BARKGATE_VISION_CACHE_TAG
+    lets an eval keep separate entries per repeat (for consistency checks).
+    """
+    root = os.environ.get("BARKGATE_VISION_CACHE_DIR", "").strip()
+    if not root:
+        return None
+    h = hashlib.sha256()
+    for part in (
+        VISION_CACHE_VERSION,
+        provider,
+        model,
+        EXTRACTION_PROMPT,
+        json.dumps(VISUAL_CUES_SCHEMA, sort_keys=True),
+        _profile_hint(profile),
+        f"{acoustics.f0_mean_hz}|{acoustics.normalized_pitch_z:+.2f}|{acoustics.intonation_contour}|{acoustics.spectral_roughness}",
+        str(len(keyframes[:4])),
+        os.environ.get("BARKGATE_VISION_CACHE_TAG", ""),
+    ):
+        h.update(part.encode("utf-8"))
+        h.update(b"\0")  # separator, so "ab"+"c" never collides with "a"+"bc"
+    with media_path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 16), b""):
+            h.update(chunk)
+    return Path(root) / provider / f"{h.hexdigest()}.json"
 
 
 def extract_visual_cues(
@@ -329,27 +412,31 @@ def extract_visual_cues(
     provider = config.provider
     meta: dict[str, Any] = {"requested_provider": provider, "used_provider": "scripted", "egress": False}
 
+    live = None
     if provider == "gemini" and config.has_gemini_key:
-        try:
-            raw = _extract_gemini(media_path, keyframes, acoustics, profile, config.gemini_model)
-            meta.update({"used_provider": f"gemini:{config.gemini_model}", "egress": True})
-            return build_visual_cues(raw, profile, provider_used=meta["used_provider"]), meta
-        except Exception as exc:
-            meta["fallback_reason"] = redact_secrets(str(exc))
-
+        live = (config.gemini_model, lambda: _extract_gemini(media_path, keyframes, acoustics, profile, config.gemini_model))
     elif provider == "anthropic" and config.has_anthropic_key and keyframes:
-        try:
-            raw = _extract_anthropic(keyframes, acoustics, profile, config.anthropic_model)
-            meta.update({"used_provider": f"anthropic:{config.anthropic_model}", "egress": True})
-            return build_visual_cues(raw, profile, provider_used=meta["used_provider"]), meta
-        except Exception as exc:
-            meta["fallback_reason"] = redact_secrets(str(exc))
-
+        live = (config.anthropic_model, lambda: _extract_anthropic(keyframes, acoustics, profile, config.anthropic_model))
     elif provider == "openai" and config.has_openai_key and keyframes:
+        live = (config.openai_model, lambda: _extract_openai(keyframes, acoustics, profile, config.openai_model))
+
+    if live is not None:
+        model, call = live
+        used = f"{provider}:{model}"
+        cache_file = _vision_cache_file(provider, model, media_path, keyframes, acoustics, profile)
         try:
-            raw = _extract_openai(keyframes, acoustics, profile, config.openai_model)
-            meta.update({"used_provider": f"openai:{config.openai_model}", "egress": True})
-            return build_visual_cues(raw, profile, provider_used=meta["used_provider"]), meta
+            if cache_file is not None and cache_file.exists():
+                raw = json.loads(cache_file.read_text(encoding="utf-8"))
+                meta.update({"used_provider": used, "vision_cache": "hit"})
+            else:
+                raw = call()
+                meta.update({"used_provider": used, "egress": True, "usage": raw.pop("_usage", {})})
+                if cache_file is not None:
+                    cache_file.parent.mkdir(parents=True, exist_ok=True)
+                    cache_file.write_text(json.dumps(raw), encoding="utf-8")
+                    meta["vision_cache"] = "miss"
+            raw.pop("_usage", None)
+            return build_visual_cues(raw, profile, provider_used=used), meta
         except Exception as exc:
             meta["fallback_reason"] = redact_secrets(str(exc))
 

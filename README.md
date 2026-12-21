@@ -81,6 +81,12 @@ embedded credentials, and optional `BARKGATE_ALLOWED_URL_HOSTS`).
   `BARKGATE_PROVIDER_TIMEOUT_SEC` (default 90 s) and retry overload errors
   (429/5xx). If a provider still fails, the clip is scored audio-only and the
   CLI prints a `WARNING` with the reason, never a silent `PASS`.
+  **Cost:** Claude runs with thinking turned off (a fixed-schema extraction
+  doesn't need it). One Claude Sonnet 5.5 call measured 2,712 input and 99
+  output tokens, about $0.006. Set `BARKGATE_VISION_CACHE_DIR` to cache the
+  extracted cues on disk: the cache key covers the clip bytes, model, prompt
+  and schema, so re-analysing an unchanged clip never pays twice. Token usage
+  of each live call is recorded in the packet's `provider_meta.usage`.
 - **7-language translation (`BARKGATE_TRANSLATOR`):** `offline` (default,
   verified phrasing for **English, Spanish, Portuguese, Mandarin, French,
   Japanese, and Korean**), `deepl` (`DEEPL_API_KEY`), or `google`
@@ -273,8 +279,8 @@ What it showed:
 SNR (the code's existing "very poor audio" threshold), the result is now
 always `uncertain_inconclusive`, capped at 37%, with a `noisy_audio_no_claim`
 penalty. Wind, rain and the music soundtrack measured 5–6.5 dB; every clip
-with a real, scorable vocalization measured 10 dB or more. After the fix (no longer a clean held-out number) all
-three providers score 10/12 on `heldout2` (Claude 12/14 on `heldout`), and
+with a real, scorable vocalization measured 10 dB or more. After the fix
+(no longer a clean held-out number), all three providers score 10/12 on `heldout2` (Claude 12/14 on `heldout`), and
 the wind and music clips are uncertain for every provider. The unscored
 sled-dog chorus (7.8 dB, real dogs) is now uncertain too, which is the
 honest answer for a noisy chorus.
@@ -288,9 +294,16 @@ benchmark.
 
 ```bash
 python scripts/run_known_answers.py                                   # offline, free
-python scripts/run_known_answers.py --providers gemini,anthropic --repeats 2   # live, costs a few cents
-python scripts/run_known_answers.py --split heldout                   # only the never-tuned-on clips
+python scripts/run_known_answers.py --providers gemini,anthropic --max-live-calls 50   # live, paid
+python scripts/run_known_answers.py --split heldout2                  # only the never-tuned-on clips
 ```
+
+The runner caches live visual cues in `uploads/known/.vision_cache/`, so
+re-scoring after a scoring-only change makes **zero** paid calls (`--no-cache`
+forces fresh ones). It refuses to make more than `--max-live-calls` (default
+30) paid calls in one run, and prints the calls and tokens it actually used.
+A full uncached live pass costs clips × providers × repeats calls (23 × 2 × 2
+= 92 here), so keep `--repeats` at 1 unless you are measuring consistency.
 
 ### Path-jailed MCP server
 

@@ -23,6 +23,14 @@ splits apart.
 It writes evals/RESULTS_known_answers.md (generated - don't hand-edit).
 Live providers cost money and are non-deterministic, so this is NOT run in CI.
 
+Cost controls:
+  - Visual cues from live providers are cached in uploads/known/.vision_cache/,
+    one entry per clip x provider x model x prompt x repeat. Re-running after a
+    scoring-only change makes ZERO live calls. --no-cache forces fresh calls.
+  - --max-live-calls (default 30) stops the run before it exceeds that many
+    paid calls. A full live pass of every clip is clips x providers x repeats.
+  - Token usage of the calls actually made is printed and written to the report.
+
 Examples:
   python scripts/run_known_answers.py                                  # offline only, free
   python scripts/run_known_answers.py --providers scripted,gemini,anthropic --repeats 3
@@ -111,6 +119,8 @@ def main() -> int:
     ap.add_argument("--openai-model")
     ap.add_argument("--only", help="comma list of clip ids to run")
     ap.add_argument("--split", choices=("all", "tuning", "heldout", "heldout2"), default="all")
+    ap.add_argument("--no-cache", action="store_true", help="ignore cached visual cues and call live providers again")
+    ap.add_argument("--max-live-calls", type=int, default=30, help="abort before making more paid calls than this")
     args = ap.parse_args()
 
     for flag, var in (("gemini_model", "BARKGATE_GEMINI_MODEL"), ("anthropic_model", "BARKGATE_ANTHROPIC_MODEL"), ("openai_model", "BARKGATE_OPENAI_MODEL")):
@@ -124,6 +134,12 @@ def main() -> int:
         clips = [c for c in clips if c["id"] in wanted]
     if args.split != "all":
         clips = [c for c in clips if c["split"] == args.split]
+
+    if args.no_cache:
+        os.environ.pop("BARKGATE_VISION_CACHE_DIR", None)
+    else:
+        os.environ["BARKGATE_VISION_CACHE_DIR"] = str(CACHE / ".vision_cache")
+    spend: dict[str, Counter] = {}  # provider -> live calls, cache hits, tokens
 
     base_cfg = load_config()
     local = {}
@@ -139,7 +155,16 @@ def main() -> int:
         model = {"gemini": cfg.gemini_model, "anthropic": cfg.anthropic_model, "openai": cfg.openai_model}.get(provider, "offline")
         for clip in clips:
             runs = []
-            for _ in range(args.repeats):
+            for rep in range(args.repeats):
+                # Separate cache entry per repeat, so repeats stay real consistency checks.
+                os.environ["BARKGATE_VISION_CACHE_TAG"] = f"r{rep}"
+                tally = spend.setdefault(provider, Counter())
+                if provider != "scripted" and tally["live_calls"] >= args.max_live_calls:
+                    _print_spend(spend)
+                    raise SystemExit(
+                        f"\nStopped: reached --max-live-calls={args.max_live_calls} paid calls. Nothing was "
+                        "written. Re-run with a higher limit if the spend is intended (cached clips are free)."
+                    )
                 dog = clip.get("dog", {})
                 packet = analyze_clip(
                     media_path=local[clip["id"]],
@@ -150,6 +175,13 @@ def main() -> int:
                     config=cfg,
                 )
                 verdict = evaluate_packet(packet)
+                meta = packet.provider_meta or {}
+                if meta.get("egress"):
+                    tally["live_calls"] += 1
+                    tally["input_tokens"] += int((meta.get("usage") or {}).get("input_tokens", 0))
+                    tally["output_tokens"] += int((meta.get("usage") or {}).get("output_tokens", 0))
+                elif meta.get("vision_cache") == "hit":
+                    tally["cache_hits"] += 1
                 outcome = "REFUSED " + ",".join(verdict.failed_rules) if not verdict.passed else packet.primary_intent
                 runs.append({"result": score(clip, packet, verdict), "outcome": outcome, "conf": packet.confidence.formatted_range()})
             modal, modal_n = Counter(r["outcome"] for r in runs).most_common(1)[0]
@@ -170,9 +202,25 @@ def main() -> int:
                   f"consistency {row['consistency']}  -> {modal}  (expected: {row['expected']})"
                   + (f"  [{row['failed']} provider failures]" if row["failed"] else ""))
 
-    _write_report(rows, providers, args, clips)
+    _print_spend(spend)
+    _write_report(rows, providers, args, clips, spend)
     print(f"\nwrote {REPORT.relative_to(ROOT)}")
     return 0
+
+
+def _spend_lines(spend: dict[str, Counter]) -> list[str]:
+    return [
+        f"| {prov} | {t['live_calls']} | {t['cache_hits']} | {t['input_tokens']:,} | {t['output_tokens']:,} |"
+        for prov, t in spend.items()
+        if prov != "scripted"
+    ]
+
+
+def _print_spend(spend: dict[str, Counter]) -> None:
+    for prov, t in spend.items():
+        if prov != "scripted":
+            print(f"{prov}: {t['live_calls']} paid calls, {t['cache_hits']} cache hits, "
+                  f"{t['input_tokens']:,} input / {t['output_tokens']:,} output tokens")
 
 
 def _expected_text(exp: dict) -> str:
@@ -183,7 +231,7 @@ def _expected_text(exp: dict) -> str:
     return " / ".join(exp["accept_intents"])
 
 
-def _write_report(rows: list[dict], providers: list[str], args, clips: list[dict]) -> None:
+def _write_report(rows: list[dict], providers: list[str], args, clips: list[dict], spend: dict[str, Counter]) -> None:
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     out = [
         "# Known-answer clip results",
@@ -211,6 +259,11 @@ def _write_report(rows: list[dict], providers: list[str], args, clips: list[dict
             failed = sum(r["failed"] for r in scored)
             consistent = sum(1 for r in scored if r["consistency"].split("/")[0] == r["consistency"].split("/")[1])
             out.append(f"| {prov} | {split} | {correct}/{total} | {failed} | {consistent}/{len(scored)} |")
+    if _spend_lines(spend):
+        out += ["", "## Live calls this run", "",
+                "Cached visual cues are reused when nothing that shapes the request changed, so a re-score is free.", "",
+                "| provider | paid calls | cache hits | input tokens | output tokens |", "|---|---|---|---|---|"]
+        out += _spend_lines(spend)
     out += ["", "## Per clip", "", "| provider | split | clip | expected | got (most common) | correct | consistency | confidence (each run) |", "|---|---|---|---|---|---|---|---|"]
     for r in rows:
         tag = "" if r["scored"] else " *(not scored)*"
