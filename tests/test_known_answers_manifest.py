@@ -30,7 +30,7 @@ def test_manifest_is_well_formed():
         assert re.fullmatch(r"[0-9a-f]{64}", c["sha256"]), c["id"]
         assert c["label_confidence"] in {"high", "medium", "low"}
         assert c["label_basis"].strip()
-        assert c["split"] in {"tuning", "heldout", "heldout2"}, c["id"]
+        assert c["split"] in {"tuning", "heldout", "heldout2", "heldout3"}, c["id"]
         exp = c["expected"]
         if exp["outcome"] == "translated":
             assert exp["accept_intents"], c["id"]
@@ -68,7 +68,7 @@ def test_heldout_splits_are_big_enough_and_disjoint():
     # Held-out clips are the honest numbers; keep at least a handful scored per
     # split, and never reuse a file across splits.
     clips = _clips()
-    for split in ("heldout", "heldout2"):
+    for split in ("heldout", "heldout2", "heldout3"):
         assert len([c for c in clips if c["split"] == split and c["scored"]]) >= 5, split
     seen: dict[str, str] = {}
     for c in clips:

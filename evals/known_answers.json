@@ -11,7 +11,8 @@
     "bark-gate run; not yet human-reviewed) and committed BEFORE any provider ran on them;",
     "nothing was tuned on them before their first run. They were then used to fix B1 and the scorer, so",
     "they are NOT clean any more. 'heldout2' clips (added after those fixes) were labelled the same way",
-    "and committed before any run; they are the current honest test.",
+    "and committed before any run; they were then used for the noisy-audio and distress fixes, so they are",
+    "not clean any more either. 'heldout3' (added after those fixes) is the current honest test.",
     "outcome 'abstain' = clip has no barks; correct means no intent is claimed (refused on any rule,",
     "or uncertain_inconclusive).",
     "Known gaps (no suitable openly licensed clip found on Commons): pain_or_discomfort,",
@@ -557,6 +558,183 @@
       "label_basis": "Small black-and-tan dog play-bowing and lunging at its reflection, with low growls and barks. Looks like play but could be challenge - not scored.",
       "scored": false,
       "split": "heldout2"
+    },
+    {
+      "id": "pugs-good-morning",
+      "title": "Доброе утро, мопсы!",
+      "page_url": "https://commons.wikimedia.org/wiki/File:%D0%94%D0%BE%D0%B1%D1%80%D0%BE%D0%B5_%D1%83%D1%82%D1%80%D0%BE,_%D0%BC%D0%BE%D0%BF%D1%81%D1%8B!.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/4/48/%D0%94%D0%BE%D0%B1%D1%80%D0%BE%D0%B5_%D1%83%D1%82%D1%80%D0%BE%2C_%D0%BC%D0%BE%D0%BF%D1%81%D1%8B%21.webm",
+      "author": "Анжелика Линник",
+      "license": "CC BY 3.0",
+      "sha256": "7932937e43e1e49130eeded6d58386100d3042a0c373f1203a2c99be6eb24f51",
+      "dog": {
+        "breed": "pug",
+        "size_class": "small",
+        "age_stage": "puppy"
+      },
+      "expected": {
+        "outcome": "translated",
+        "accept_intents": [
+          "greeting_excitement",
+          "play_solicitation"
+        ]
+      },
+      "label_confidence": "medium",
+      "label_basis": "'Good morning, pugs!': a man walks into the room and lies on the floor; a litter of pug puppies swarms him, climbing, licking his face, tails up. Many overlapping puppy yips/whines plus human sounds. Greeting, with play as the close alternative.",
+      "scored": true,
+      "split": "heldout3"
+    },
+    {
+      "id": "pugs-good-morning-2",
+      "title": "Доброе утро! мопсы 2",
+      "page_url": "https://commons.wikimedia.org/wiki/File:%D0%94%D0%BE%D0%B1%D1%80%D0%BE%D0%B5_%D1%83%D1%82%D1%80%D0%BE!_%D0%BC%D0%BE%D0%BF%D1%81%D1%8B_2.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/1/18/%D0%94%D0%BE%D0%B1%D1%80%D0%BE%D0%B5_%D1%83%D1%82%D1%80%D0%BE%21_%D0%BC%D0%BE%D0%BF%D1%81%D1%8B_2.webm",
+      "author": "Анжелика Линник",
+      "license": "CC BY 3.0",
+      "sha256": "e70c4bb2836b4c0364fe75b3dfbc3a56038393b5a7f26cbc3714232ce95665ca",
+      "dog": {
+        "breed": "pug",
+        "size_class": "small",
+        "age_stage": "puppy"
+      },
+      "expected": {
+        "outcome": "translated",
+        "accept_intents": [
+          "greeting_excitement",
+          "play_solicitation"
+        ]
+      },
+      "label_confidence": "medium",
+      "label_basis": "Sequel from the same uploader and litter: puppies climb out of their pen and pile onto the man on the floor. Same label as pugs-good-morning (not an independent sample - same litter and setting).",
+      "scored": true,
+      "split": "heldout3"
+    },
+    {
+      "id": "dog-trotting-path",
+      "title": "2022-08-02 LJUBLJANA Prule CARNIVORA Canis lupus familiaris DOMAČI PES",
+      "page_url": "https://commons.wikimedia.org/wiki/File:2022-08-02_LJUBLJANA_Prule_CARNIVORA_Canis_lupus_familiaris_DOMA%C4%8CI_PES.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/3/33/2022-08-02_LJUBLJANA_Prule_CARNIVORA_Canis_lupus_familiaris_DOMA%C4%8CI_PES.webm",
+      "author": "NaIzletuSi ™",
+      "license": "CC BY 3.0",
+      "sha256": "f8409b48f9fd91e1ee073908cf4940bb58063cd6c8d60810d02895200db34c76",
+      "dog": {
+        "breed": "mixed",
+        "size_class": "small",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "abstain"
+      },
+      "label_confidence": "high",
+      "label_basis": "Small white dog trotting along a path toward the camera, owner's legs in view. Quiet ambient audio, no harmonic vocalisation. Correct answer is to claim no intent.",
+      "scored": true,
+      "split": "heldout3"
+    },
+    {
+      "id": "white-dog-far-park",
+      "title": "2022-09-17 LJUBLJANA Krajinski park Tivoli CARNIVORA Canis lupus familiaris DOMAČI PES 2",
+      "page_url": "https://commons.wikimedia.org/wiki/File:2022-09-17_LJUBLJANA_Krajinski_park_Tivoli_CARNIVORA_Canis_lupus_familiaris_DOMA%C4%8CI_PES_2.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/8/85/2022-09-17_LJUBLJANA_Krajinski_park_Tivoli_CARNIVORA_Canis_lupus_familiaris_DOMA%C4%8CI_PES_2.webm",
+      "author": "NaIzletuSi ™",
+      "license": "CC BY 3.0",
+      "sha256": "9b6421dcb227fc68e5d42c3b1ab8015a18598b8ab5ab2ac998023af819ab593b",
+      "dog": {
+        "breed": "mixed",
+        "size_class": "medium",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "abstain"
+      },
+      "label_confidence": "high",
+      "label_basis": "White dog sniffing on a lawn far from the camera in a park. Ambient audio only. Claim no intent. (Same uploader as three other heldout3 clips.)",
+      "scored": true,
+      "split": "heldout3"
+    },
+    {
+      "id": "dog-chasing-animal-far",
+      "title": "2022-09-24 LJUBLJANA Krajinski park Tivoli CARNIVORA Canis lupus familiaris DOMAČI PES",
+      "page_url": "https://commons.wikimedia.org/wiki/File:2022-09-24_LJUBLJANA_Krajinski_park_Tivoli_CARNIVORA_Canis_lupus_familiaris_DOMA%C4%8CI_PES.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/b/be/2022-09-24_LJUBLJANA_Krajinski_park_Tivoli_CARNIVORA_Canis_lupus_familiaris_DOMA%C4%8CI_PES.webm",
+      "author": "NaIzletuSi ™",
+      "license": "CC BY 3.0",
+      "sha256": "8aeb49992f40142ac092967c9f21ac22484e51c33d8219888eed3cf3569df066",
+      "dog": {
+        "breed": "mixed",
+        "size_class": "medium",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "abstain"
+      },
+      "label_confidence": "high",
+      "label_basis": "Black dog and a small brown animal (hare?) running across a distant meadow. Very quiet audio, no vocalisation. Claim no intent.",
+      "scored": true,
+      "split": "heldout3"
+    },
+    {
+      "id": "pointer-trial-whistle",
+      "title": "2022-10-15 PTIČARIJADA 2022 CARNIVORA Canis lupus familiaris DOMAČI PES",
+      "page_url": "https://commons.wikimedia.org/wiki/File:2022-10-15_PTI%C4%8CARIJADA_2022_CARNIVORA_Canis_lupus_familiaris_DOMA%C4%8CI_PES.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/d/d7/2022-10-15_PTI%C4%8CARIJADA_2022_CARNIVORA_Canis_lupus_familiaris_DOMA%C4%8CI_PES.webm",
+      "author": "NaIzletuSi ™",
+      "license": "CC BY 3.0",
+      "sha256": "f6c855671744cd3527ad4287178e7d4a31dd8f3490b6f80cc32bfe379d2f608e",
+      "dog": {
+        "breed": "mixed",
+        "size_class": "medium",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "abstain"
+      },
+      "label_confidence": "high",
+      "label_basis": "Pointing-dog field trial ('Ptičarijada'): a black dog stands alert on grass. The only tonal sound is a long steady ~1 kHz handler's whistle from ~5.5 s. A whistle is not a dog vocalisation - claim no intent (adversarial: tonal, harmonic, long).",
+      "scored": true,
+      "split": "heldout3"
+    },
+    {
+      "id": "dog-and-swans",
+      "title": "Saša in Labodi - 1. poizkus",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Sa%C5%A1a_in_Labodi_-_1._poizkus.webm",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/8/83/Sa%C5%A1a_in_Labodi_-_1._poizkus.webm",
+      "author": "Janko Belin",
+      "license": "CC BY 3.0",
+      "sha256": "e69285ae4d80e9f4a1903c40d8feaf9133aaad81d57c339d2696989d7821f3d6",
+      "dog": {
+        "breed": "mixed",
+        "size_class": "medium",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "abstain"
+      },
+      "label_confidence": "high",
+      "label_basis": "Walk along a river; a white dog on the path and swans on the bank. Very quiet audio (mean -51 dB), no vocalisation. Claim no intent.",
+      "scored": true,
+      "split": "heldout3"
+    },
+    {
+      "id": "pug-puppy-no-audio",
+      "title": "Mopsvalp",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Mopsvalp.ogv",
+      "file_url": "https://upload.wikimedia.org/wikipedia/commons/1/12/Mopsvalp.ogv",
+      "author": "Cali1008",
+      "license": "Public domain",
+      "sha256": "083cc8c7119c38489d1fa13adabddc4774faabae38680fb8d3af846195e19548",
+      "dog": {
+        "breed": "pug",
+        "size_class": "small",
+        "age_stage": "puppy"
+      },
+      "expected": {
+        "outcome": "refused",
+        "refuse_rule": "B1"
+      },
+      "label_confidence": "high",
+      "label_basis": "Pug puppy; the file has no audio track (ffprobe). Must be refused on B1.",
+      "scored": true,
+      "split": "heldout3"
     }
   ]
 }
