@@ -781,6 +781,145 @@
       "label_basis": "Owner's own 16 s recording, context confirmed by the owner: adult beagle on leash at a pond, fixed on an egret; ~10 s mostly quiet (wind), then short barks near the end. Alert barking at the bird; bark-gate has no prey-interest intent, so territorial_alert is the closest fit (medium confidence for that reason).",
       "scored": true,
       "split": "own"
+    },
+    {
+      "id": "beagle-chases-departing-car",
+      "title": "Beagle trying to follow a departing car",
+      "local_file": "beagle-chases-departing-car.MOV",
+      "author": "project owner",
+      "license": "private recording by the project owner, not redistributed",
+      "sha256": "a834704c53d41633adfcf47b7c727597fb2492326632a244a87adaa60e264fe8",
+      "dog": {
+        "breed": "beagle",
+        "size_class": "small",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "translated",
+        "accept_intents": [
+          "separation_distress",
+          "attention_demand"
+        ]
+      },
+      "label_confidence": "high",
+      "label_basis": "Owner-confirmed context: a household member has just left in a car and the leashed adult beagle is trying to chase after her. 10 s on a sidewalk, head up toward where she went; a few whines, then a burst of barks/bays in the last ~3 s. Separation distress; the 'come back' calling also fits attention_demand.",
+      "scored": true,
+      "split": "heldout4"
+    },
+    {
+      "id": "beagle-balcony-barking",
+      "title": "Beagle barking from a balcony",
+      "local_file": "beagle-balcony-barking.MOV",
+      "author": "project owner",
+      "license": "private recording by the project owner, not redistributed",
+      "sha256": "e21b5b73a74b022d56c0e95687ed261bd06d1eb278b67ebca48a92e708a8cf0e",
+      "dog": {
+        "breed": "beagle",
+        "size_class": "small",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "translated",
+        "accept_intents": [
+          "territorial_alert"
+        ]
+      },
+      "label_confidence": "high",
+      "label_basis": "Owner-confirmed context: barking from a balcony railing at another dog or a passer-by on the street below. 17 s; opens on food on a grill, then the dog at the railing with several short barks. Territorial alert.",
+      "scored": true,
+      "split": "heldout4"
+    },
+    {
+      "id": "beagle-bays-at-cat",
+      "title": "Beagle baying at a cat at night",
+      "local_file": "beagle-bays-at-cat.MOV",
+      "author": "project owner",
+      "license": "private recording by the project owner, not redistributed",
+      "sha256": "fa0452a18e3ec85b9403b84c16b1c34059199ee845e50a15290a9e58bfd73346",
+      "dog": {
+        "breed": "beagle",
+        "size_class": "small",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "translated",
+        "accept_intents": [
+          "territorial_alert"
+        ]
+      },
+      "label_confidence": "medium",
+      "label_basis": "Owner-confirmed context: a cat on a porch at night ('cats are his mortal enemies'). 18 s on leash: lunges, then sits and bays - long tonal 1-3 s calls. Hostile alert at an animal; bark-gate has no prey/chase intent, so territorial_alert is the closest fit (medium for that reason). Hard case: long tonal bays also match the distress audio rules.",
+      "scored": true,
+      "split": "heldout4"
+    },
+    {
+      "id": "beagle-park-play-gsd",
+      "title": "Beagle playing with a German Shepherd at a dog park",
+      "local_file": "beagle-park-play-gsd.mov",
+      "author": "project owner",
+      "license": "private recording by the project owner, not redistributed",
+      "sha256": "034525fcd8336993d987a5c1f5b0980f24d203ec76fbd0845327d57e86f08896",
+      "dog": {
+        "breed": "beagle",
+        "size_class": "small",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "translated",
+        "accept_intents": [
+          "play_solicitation"
+        ]
+      },
+      "label_confidence": "high",
+      "label_basis": "Owner-confirmed context: just playing with a German Shepherd at a dog park. 19 s: sniffing and circling the other dog, then sharp spaced single barks near the end; other dogs and people audible early on.",
+      "scored": true,
+      "split": "heldout4"
+    },
+    {
+      "id": "beagle-bays-at-squirrel",
+      "title": "Beagle baying at a squirrel in a tree",
+      "local_file": "beagle-bays-at-squirrel.MOV",
+      "author": "project owner",
+      "license": "private recording by the project owner, not redistributed",
+      "sha256": "f840e23b8021d3becdfdd640730be5d86d1b302e21eb0469fc8abe6b70bca7b1",
+      "dog": {
+        "breed": "beagle",
+        "size_class": "small",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "translated",
+        "accept_intents": [
+          "territorial_alert"
+        ]
+      },
+      "label_confidence": "medium",
+      "label_basis": "Owner-confirmed context: baying at a squirrel up a tree. 18 s, dog looking up with mouth open; noisy low bays. Prey-directed - no prey intent exists, so territorial_alert is the closest fit (medium).",
+      "scored": true,
+      "split": "heldout4"
+    },
+    {
+      "id": "beagle-guards-chew",
+      "title": "Beagle growling as a hand reaches for its chew",
+      "local_file": "beagle-guards-chew.mp4",
+      "author": "project owner",
+      "license": "private recording by the project owner, not redistributed",
+      "sha256": "a6d144edea2c626e164934e4c52f50de294d89ed7c6c47c371e41d1cbd8e3137",
+      "dog": {
+        "breed": "beagle",
+        "size_class": "small",
+        "age_stage": "adult"
+      },
+      "expected": {
+        "outcome": "translated",
+        "accept_intents": [
+          "resource_guarding"
+        ]
+      },
+      "label_confidence": "medium",
+      "label_basis": "Owner-confirmed growl at this moment. 14 s cut (0:48-1:02 of a longer home video; metadata stripped, no people's faces): adult beagle on a couch with a chew while a hand reaches for it and he mouths/holds on. Resource guarding; medium because the stills can't rule out a playful tug growl.",
+      "scored": true,
+      "split": "heldout4"
     }
   ]
 }

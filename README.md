@@ -429,10 +429,31 @@ Re-scored from the cached Gemini and Claude answers (zero paid calls), the
 grill clip is now correct for both, at 72%. Offline it stays
 `separation_distress`, because without video there's no body to read. No
 other clip with cached answers changed. The seeded demo is still 6/6, and all
-counterexamples are still refused. Not yet checked with real video: the two
-real distress clips (`stuck-dog-crying`, `husky-howling-car`). Their cached
-answers predate the pitch fix, so checking them means new paid calls. This
-was fixed after seeing the grill clip, so it is in-sample.
+counterexamples are still refused. Checked live on the two real distress
+clips (`stuck-dog-crying`, `husky-howling-car`; 4 paid calls, about 3 cents).
+Both still read `separation_distress` offline and for Gemini and Claude, and
+the override did not fire. This was fixed after seeing the grill clip, so it
+is in-sample.
+
+#### Fourth held-out set (`heldout4`): the final clean test
+
+**Scoring rules are frozen from here on.** heldout4 is six more of the
+owner's beagle recordings. They were labelled (the owner confirmed the
+context of each) and committed before any run, and nothing will be tuned on
+them.
+
+| clip | context | expected |
+|---|---|---|
+| `beagle-chases-departing-car` | a household member just left in a car; whines, then barks/bays trying to follow | `separation_distress` / `attention_demand` |
+| `beagle-balcony-barking` | barking from a balcony at a dog or person below | `territorial_alert` |
+| `beagle-bays-at-cat` | baying at a cat on a porch at night | `territorial_alert` (closest fit) |
+| `beagle-park-play-gsd` | playing with a German Shepherd at a dog park | `play_solicitation` |
+| `beagle-bays-at-squirrel` | baying at a squirrel up a tree | `territorial_alert` (closest fit) |
+| `beagle-guards-chew` | growls as a hand reaches for his chew (14 s cut, metadata stripped) | `resource_guarding` |
+
+**Taxonomy gap:** hounds bay at prey all the time (egret, cat, squirrel), and
+bark-gate has no prey/chase intent. Those clips use `territorial_alert` as the
+closest fit, at medium label confidence. Still no greeting clip.
 
 Gaps that remain: greeting is covered only by one litter, and pain, fear
 and resource guarding still have no clips.

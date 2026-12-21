@@ -137,7 +137,7 @@ def main() -> int:
     ap.add_argument("--anthropic-model")
     ap.add_argument("--openai-model")
     ap.add_argument("--only", help="comma list of clip ids to run")
-    ap.add_argument("--split", choices=("all", "tuning", "heldout", "heldout2", "heldout3", "own"), default="all")
+    ap.add_argument("--split", choices=("all", "tuning", "heldout", "heldout2", "heldout3", "own", "heldout4"), default="all")
     ap.add_argument("--no-cache", action="store_true", help="ignore cached visual cues and call live providers again")
     ap.add_argument("--cache-only", action="store_true",
                     help="re-score from cached visual cues only; a cache miss falls back offline, never a paid call")
