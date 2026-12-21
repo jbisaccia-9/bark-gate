@@ -396,3 +396,31 @@ def test_distress_rule_does_not_swallow_growls_yelps_or_barks():
     assert two["separation_distress"] < many["separation_distress"]
     # Short, rapid, harsh barking stays territorial.
     assert _audio_top(REAL_FENCE) == "territorial_alert"
+
+
+def _tone(freq_hz, sr=16000, ms=40):
+    import math
+
+    return [0.5 * math.sin(2 * math.pi * freq_hz * i / sr) for i in range(int(sr * ms / 1000))]
+
+
+def test_pitch_outside_canine_range_is_unvoiced_not_pinned_to_the_ceiling():
+    # A handler's whistle used to report exactly 1454.5 Hz (the search edge),
+    # pass B1 as a "bark" and score territorial_alert.
+    from barkgate.acoustics import _estimate_frame_f0_and_hnr
+
+    for whistle_hz in (2600.0, 3200.0):
+        f0, hnr = _estimate_frame_f0_and_hnr(_tone(whistle_hz), 16000)
+        assert f0 is None, whistle_hz
+    f0, _ = _estimate_frame_f0_and_hnr(_tone(60.0, ms=80), 16000)  # mains hum below range
+    assert f0 is None
+
+
+def test_high_toy_breed_bark_pitch_is_still_measured():
+    # Toy-breed barks reach ~2 kHz and must keep a real pitch reading.
+    from barkgate.acoustics import _estimate_frame_f0_and_hnr
+
+    for bark_hz in (450.0, 1250.0, 1750.0):
+        f0, hnr = _estimate_frame_f0_and_hnr(_tone(bark_hz), 16000)
+        assert f0 is not None and abs(f0 - bark_hz) / bark_hz < 0.06, (bark_hz, f0)
+        assert hnr > 10.0  # a pure tone is highly harmonic

@@ -340,6 +340,27 @@ What it showed:
   B1 refuses on the audio alone. Live vision is now skipped for those clips:
   no result changes, and no calls are spent on them.
 
+**Fixed: pinned pitch.** The pitch tracker searches for a repeat period in
+dog range. When the best match fell on the edge of that range, it reported
+the edge (1,454.5 Hz) as if it were a pitch. Three changes:
+
+- An edge match now means "unvoiced": the sound is outside dog range or is
+  noise.
+- An octave check catches tones above range that also repeat at 2× or 3×
+  their period; a 2.6 kHz whistle used to read as 1.33 kHz.
+- The ceiling rises from 1.4 to 2 kHz, because real toy-dog barks reach that
+  high. A Pomeranian had a third of its voiced frames above 1.4 kHz, and the
+  old ceiling had been pinning them.
+
+The whistle now has no voiced frames and is refused on B1, before any paid
+vision call, so every provider gets it right: offline `heldout3` goes from
+5/8 to 6/8. Across all 31 clips, the only other change is an unscored mirror
+clip moving from attention to territorial (its label accepts either). Seeded
+demo and counterexamples are unchanged. The other live clips were not
+re-run: their pitch values shifted, so their cached cues no longer match and
+re-running would mean paid calls. This was fixed after seeing `heldout3`, so
+its numbers aren't clean any more either.
+
 Gaps that remain: greeting is covered only by one litter, and pain, fear
 and resource guarding still have no clips.
 

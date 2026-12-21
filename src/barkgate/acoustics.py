@@ -47,9 +47,15 @@ def _estimate_frame_f0_and_hnr(
     frame: list[float],
     sr: int,
     fmin: float = 85.0,
-    fmax: float = 1400.0,
+    fmax: float = 2000.0,
 ) -> tuple[float | None, float]:
-    """Estimate F0 (Hz) and HNR (dB) on one windowed audio frame via autocorrelation."""
+    """Estimate F0 (Hz) and HNR (dB) on one windowed audio frame via autocorrelation.
+
+    Search range 85-2000 Hz: real toy-breed barks reach ~2 kHz (a Pomeranian
+    and an angry small dog measured up to 2 kHz), so the old 1.4 kHz ceiling
+    clipped them. Anything whose period lies outside the range (a whistle, a
+    mains hum, broadband noise) returns None = unvoiced, never a made-up pitch.
+    """
     n = len(frame)
     mean = sum(frame) / max(n, 1)
     centered = [x - mean for x in frame]
@@ -85,11 +91,30 @@ def _estimate_frame_f0_and_hnr(
             best_r = r
             break
     else:
-        for lag, r in corrs:
-            if r == global_max:
-                best_lag = lag
-                best_r = r
-                break
+        # No interior peak: the strongest correlation sits on the EDGE of the
+        # search range. That is not a period - the true pitch (if any) lies
+        # outside canine range (a whistle above 1.4 kHz, a hum below 85 Hz) or
+        # the frame is noise. Reporting the edge value used to produce a fake
+        # "pitch" pinned at exactly sr/min_lag (1454.5 Hz at 16 kHz), which a
+        # handler's whistle, wind and panting all hit. Treat it as unvoiced.
+        return None, 0.0
+
+    # Octave check: a tone above the range ALSO repeats every 2 (or 3) of its
+    # periods, so its strongest in-range peak is a sub-multiple of the true
+    # pitch (a 2.6 kHz whistle reads as 1.33 kHz). If the signal correlates
+    # just as well at 1/2 or 1/3 of the chosen period, and that shorter period
+    # is above fmax, the real pitch is out of canine range: unvoiced.
+    def _r_at(lag: int) -> float:
+        if lag < 1:
+            return 0.0
+        return sum(centered[i] * centered[i + lag] for i in range(n - lag)) / energy
+
+    for div in (2, 3):
+        sub = best_lag / div
+        if sr / sub > fmax:
+            r_sub = max(_r_at(int(sub)), _r_at(int(sub) + 1))
+            if r_sub >= 0.85 * best_r:
+                return None, 0.0
 
     f0 = sr / best_lag
     r_clamped = max(0.01, min(0.995, best_r))
