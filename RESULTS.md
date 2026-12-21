@@ -1,14 +1,14 @@
 # Results
 
-Generated 2026-12-20 by `scripts/make_results.py` - every block below is captured command output, not prose.
+Generated 2026-12-21 by `scripts/make_results.py` - every block below is captured command output, not prose.
 
 ## Unit, gate, and security tests
 
 `pytest -q` - exit 0, OK
 
 ```
-...............................................                          [100%]
-47 passed in 4.55s
+..................................................                       [100%]
+50 passed in 4.54s
 ```
 
 ## Seed the synthetic multi-breed corpus

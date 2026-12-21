@@ -164,14 +164,14 @@ not scored. Nothing has been tuned on these clips.
 
 Results, 2 repeats per clip, 7 scored clips:
 
-| provider | tuning (in-sample) | **held-out, first run** | held-out after the B1/fallback fix* |
-|---|---|---|---|
-| offline (audio only) | 12/12 | **6/14** | 10/14 |
-| `gemini-3.8-flash` | 12/12 | **6/14** | 8/14 |
-| `claude-sonnet-5-5` | 12/12 | **4/14** | 8/14 |
+| provider | tuning (in-sample) | **held-out, first run** | after B1/fallback fix* | after play override* |
+|---|---|---|---|---|
+| offline (audio only) | 12/12 | **6/14** | 10/14 | 10/14 (no video) |
+| `gemini-3.8-flash` | 12/12 | **6/14** | 8/14 | 9/14 |
+| `claude-sonnet-5-5` | 12/12 | **4/14** | 8/14 | 10/14 |
 
-\* The last column is no longer a clean held-out number: the fix came after
-seeing these clips. The first-run column is the honest one.
+\* The last two columns are no longer clean held-out numbers: the fixes came
+after seeing these clips. The first-run column is the honest one.
 
 What the held-out run showed:
 
@@ -205,11 +205,29 @@ What the fix changed (tuning set and seeded demo unchanged):
   (0.58 s apart) now reads as `attention_demand`; the fence dog (0.10 s)
   stays `territorial_alert`.
 
-Still wrong: the play fight (low, harsh play growls still read as
-territorial, and the live models' play cues don't outweigh the audio), and
-the wind-only sled clip, where both live models now claim
-`attention_demand` at about 40%. Next: let strong visual play cues override
-the audio, and test on a *new* held-out set.
+**Visual play override.** Play growls and warning growls sound nearly the
+same, so audio alone read the play fight as territorial. Neither live model
+could say "play" either, because the cue vocabulary only had `play_bow`. Two
+changes:
+
+- There's a new posture, `play_wrestle` (wrestling, rolling, mouthing, taking
+  turns on top), and the extraction prompt now describes it.
+- When the video shows `play_wrestle` and no threat cue at all (no hard
+  stare, snarl, stiff body, pinned ears, tucked tail and so on), play wins
+  over a growl-like audio reading (`territorial_alert` or
+  `resource_guarding`). It's scored like partial agreement: capped at 72%,
+  never `high_calibrated`, and logged as a `visual_play_override` penalty.
+
+Both live models now report `play_wrestle` and read the play fight as
+`play_solicitation` at 72%. The override is deliberately narrow: a play
+*bow* over a harsh bark still counts as a conflict and stays uncertain
+(seeded scenario 06), because that dog may be conflicted rather than
+playing.
+
+Still wrong: the wind-only sled clip, where both live models claim
+`attention_demand` at about 40%, and Gemini sometimes reads the tied-up
+Pomeranian's posture as stiff (territorial in 1 of 2 runs). Next: test on a
+*new* held-out set.
 
 Known gaps: Commons has no openly licensed clips of pain, resource guarding,
 fear, or greeting with clean dog audio. This is a small smoke-test set, not a

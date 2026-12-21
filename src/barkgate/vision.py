@@ -9,7 +9,7 @@ from .models import DogProfile, VisualCues
 VALID_EARS = frozenset({"forward_erect", "relaxed", "pinned_back", "rotated", "occluded"})
 VALID_EYES = frozenset({"soft_blinking", "hard_stare", "whale_eye", "inner_brow_raise", "squinting_pain", "occluded"})
 VALID_MOUTH = frozenset({"relaxed_open", "play_grin", "tense_closed", "lip_curl_snarl", "lip_lick_yawn", "occluded"})
-VALID_POSTURE = frozenset({"play_bow", "stiff_forward", "neutral_loose", "crouched_back", "hunched_guarding", "occluded"})
+VALID_POSTURE = frozenset({"play_bow", "play_wrestle", "stiff_forward", "neutral_loose", "crouched_back", "hunched_guarding", "occluded"})
 VALID_TAIL = frozenset({"loose_wag", "high_stiff", "tucked_low", "rapid_low_wag", "neutral", "occluded"})
 
 # DogFACS action unit tags mapped to observable cues.

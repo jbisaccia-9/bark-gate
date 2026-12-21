@@ -28,6 +28,28 @@ PARTIAL_AGREEMENT_CAP_PCT = 72.0   # audio & vision favour different (if related
 UNRESOLVED_WELFARE_CAP_PCT = 60.0  # a pain/fear/guarding cue is visible but the verdict ignores it
 ALERT_MAX_GAP_SEC = 0.40           # harsh barking only counts as an alarm volley if this rapid
 
+# Visual play override. Play growls and warning growls sound nearly alike (low,
+# harsh, noisy), so audio alone reads a play fight as territorial. Body language
+# is what tells them apart. When the video shows dogs play-wrestling and NOTHING
+# threatening, play wins over a growl-like audio reading - at capped confidence.
+# Deliberately narrow: a play BOW over a harsh bark stays an audio/visual
+# conflict (seed scenario 06) - that dog may be conflicted, not playing.
+GROWL_LIKE_AUDIO_INTENTS = frozenset({"territorial_alert", "resource_guarding"})
+THREAT_VISUAL_CUES: dict[str, frozenset[str]] = {
+    "eyes_brow": frozenset({"hard_stare", "whale_eye", "squinting_pain"}),
+    "mouth_muzzle": frozenset({"tense_closed", "lip_curl_snarl"}),
+    "posture": frozenset({"stiff_forward", "crouched_back", "hunched_guarding"}),
+    "tail": frozenset({"high_stiff", "tucked_low"}),
+    "ears": frozenset({"pinned_back"}),
+}
+
+
+def clear_visual_play(vis: VisualCues) -> bool:
+    """True when the video shows play-wrestling and no threat/welfare cue at all."""
+    if any(getattr(vis, ch) in bad for ch, bad in THREAT_VISUAL_CUES.items()):
+        return False
+    return vis.posture == "play_wrestle"
+
 # Individual visual cues that, on their own, warrant a calm welfare check -
 # mapped to the welfare intent whose note fits them. A single pain squint must
 # never vanish just because other cues outvoted it in the ranking.
@@ -154,7 +176,7 @@ def _score_vision(vis: VisualCues) -> dict[str, float]:
     """Score candidate intents purely from unoccluded DogFACS visual cues."""
     scores: dict[str, float] = {k: 0.05 for k in CANONICAL_INTENTS if k != "uncertain_inconclusive"}
 
-    if vis.posture == "play_bow":
+    if vis.posture in ("play_bow", "play_wrestle"):
         scores["play_solicitation"] += 0.52
     if vis.mouth_muzzle == "play_grin":
         scores["play_solicitation"] += 0.26
@@ -296,6 +318,27 @@ def infer_intent_and_confidence(
         agreement = 0.35
         modality_conflict = True
 
+    # Visual play override (see clear_visual_play): a growl-like audio reading
+    # loses to unmistakable visual play. Scored like partial agreement - capped
+    # at 72%, never high_calibrated - because the modalities did disagree.
+    play_override = False
+    if (
+        top_intent in GROWL_LIKE_AUDIO_INTENTS
+        and ac_top in GROWL_LIKE_AUDIO_INTENTS
+        and observable_visual_channels >= 2
+        and clear_visual_play(vis)
+    ):
+        play_override = True
+        overridden = top_intent
+        ranked = [("play_solicitation", combined["play_solicitation"])] + [
+            kv for kv in ranked if kv[0] != "play_solicitation"
+        ]
+        top_intent, top_score = ranked[0]
+        second_intent, second_score = ranked[1]
+        agreement = 0.65
+        modality_conflict = False
+        partial_agreement = True
+
     # Component quality scores (0.0 .. 1.0)
     snr_norm = max(0.0, min(1.0, (ac.snr_db - 2.0) / 22.0))
     clip_pen = min(0.35, ac.clipping_ratio * 2.5)
@@ -315,8 +358,8 @@ def infer_intent_and_confidence(
         profile_certainty = max(0.55, profile_certainty - 0.04)
     profile_certainty = round(profile_certainty, 3)
 
-    # Margin between top intent and runner-up
-    margin = max(0.0, top_score - second_score)
+    # Margin between top intent and runner-up (none credited after an override).
+    margin = 0.0 if play_override else max(0.0, top_score - second_score)
     margin_factor = min(1.0, margin / 0.25)
 
     penalties: list[str] = []
@@ -328,7 +371,9 @@ def infer_intent_and_confidence(
         penalties.append(f"occluded_visual_channels({','.join(vis.occluded_channels)})")
     if modality_conflict:
         penalties.append(f"audio_visual_conflict(audio={ac_top},vision={vis_top})")
-    if partial_agreement:
+    if play_override:
+        penalties.append(f"visual_play_override(audio={overridden},vision=play)")
+    elif partial_agreement:
         penalties.append(f"audio_visual_partial_agreement(audio={ac_top},vision={vis_top})")
     if not profile.confirmed:
         penalties.append("unconfirmed_dog_profile")

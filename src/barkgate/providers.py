@@ -30,7 +30,7 @@ Return ONLY valid JSON with these exact keys and allowed enum values:
   "ears": "forward_erect | relaxed | pinned_back | rotated | occluded",
   "eyes_brow": "soft_blinking | hard_stare | whale_eye | inner_brow_raise | squinting_pain | occluded",
   "mouth_muzzle": "relaxed_open | play_grin | tense_closed | lip_curl_snarl | lip_lick_yawn | occluded",
-  "posture": "play_bow | stiff_forward | neutral_loose | crouched_back | hunched_guarding | occluded",
+  "posture": "play_bow | play_wrestle | stiff_forward | neutral_loose | crouched_back | hunched_guarding | occluded",
   "tail": "loose_wag | high_stiff | tucked_low | rapid_low_wag | neutral | occluded",
   "occluded_channels": ["list of any obscured body parts from ears/eyes_brow/mouth_muzzle/posture/tail"],
   "frame_sharpness": 0.0 to 1.0,
@@ -41,7 +41,10 @@ Judge ears relative to this dog's natural ear type (given below): floppy/drop ea
 hang by default - only report "pinned_back" if they are clearly pulled back flat
 against the head; otherwise use "relaxed" or "forward_erect".
 A fence, bars, or mesh in front of the dog is not occlusion if the body part is
-still visible through it."""
+still visible through it.
+Use posture "play_wrestle" for social play-fighting: dogs wrestling, rolling over,
+mouthing each other with loose, bouncy bodies, taking turns on top. Growls during
+this are normal play noises - report what the bodies show."""
 
 
 # Live provider calls can be slow (video understanding took ~30s in testing) and
@@ -92,7 +95,7 @@ VISUAL_CUES_SCHEMA: dict[str, Any] = {
         "ears": {"type": "string", "enum": ["forward_erect", "relaxed", "pinned_back", "rotated", "occluded"]},
         "eyes_brow": {"type": "string", "enum": ["soft_blinking", "hard_stare", "whale_eye", "inner_brow_raise", "squinting_pain", "occluded"]},
         "mouth_muzzle": {"type": "string", "enum": ["relaxed_open", "play_grin", "tense_closed", "lip_curl_snarl", "lip_lick_yawn", "occluded"]},
-        "posture": {"type": "string", "enum": ["play_bow", "stiff_forward", "neutral_loose", "crouched_back", "hunched_guarding", "occluded"]},
+        "posture": {"type": "string", "enum": ["play_bow", "play_wrestle", "stiff_forward", "neutral_loose", "crouched_back", "hunched_guarding", "occluded"]},
         "tail": {"type": "string", "enum": ["loose_wag", "high_stiff", "tucked_low", "rapid_low_wag", "neutral", "occluded"]},
         "occluded_channels": {"type": "array", "items": {"type": "string", "enum": _CHANNELS}},
         "frame_sharpness": {"type": "number"},

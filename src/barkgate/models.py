@@ -102,7 +102,7 @@ class VisualCues:
     ears: str  # forward_erect | relaxed | pinned_back | rotated | occluded
     eyes_brow: str  # soft_blinking | hard_stare | whale_eye | inner_brow_raise | squinting_pain | occluded
     mouth_muzzle: str  # relaxed_open | play_grin | tense_closed | lip_curl_snarl | lip_lick_yawn | occluded
-    posture: str  # play_bow | stiff_forward | neutral_loose | crouched_back | hunched_guarding | occluded
+    posture: str  # play_bow | play_wrestle | stiff_forward | neutral_loose | crouched_back | hunched_guarding | occluded
     tail: str  # loose_wag | high_stiff | tucked_low | rapid_low_wag | neutral | occluded
     occluded_channels: list[str]
     frame_sharpness: float  # 0.0 .. 1.0

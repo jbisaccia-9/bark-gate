@@ -310,3 +310,40 @@ def test_b1_still_accepts_a_single_clearly_voiced_cry(tmp_path: Path):
 
     yelp = _gate_packet(tmp_path, bark_count=1, hnr_db=6.0)
     assert _check_b1_signal(yelp).passed is True
+
+
+# Lab + boxer play fight (held-out clip): low, harsh play growls.
+REAL_PLAY_FIGHT = dict(f0_mean_hz=160, intonation_contour="falling", hnr_db=3.7, spectral_roughness=0.57, bark_count=4, mean_bark_duration_sec=0.25, inter_bark_interval_sec=0.05, snr_db=27.2, baseline_f0_hz=245, normalized_pitch_z=-1.47)
+
+
+def _wrestle_vis(profile, **overrides):
+    cues = {"ears": "relaxed", "eyes_brow": "soft_blinking", "mouth_muzzle": "relaxed_open",
+            "posture": "play_wrestle", "tail": "neutral", "frame_sharpness": 0.7, "visible_face_ratio": 0.6}
+    return build_visual_cues({**cues, **overrides}, profile)
+
+
+def test_visual_play_wrestling_overrides_growl_like_audio():
+    # Play growls sound like warning growls; the bodies decide. Capped, never high.
+    lab = resolve_dog_profile("Labrador Retriever")
+    intent, _, conf, _, _ = infer_intent_and_confidence(_real_ac(**REAL_PLAY_FIGHT), _wrestle_vis(lab), lab)
+    assert intent == "play_solicitation"
+    assert conf.point_pct <= 72.0
+    assert conf.band_label != "high_calibrated"
+    assert any(p.startswith("visual_play_override(audio=territorial_alert") for p in conf.penalties)
+
+
+def test_play_override_never_fires_with_a_threat_cue():
+    # Any hard stare / snarl / stiff body means it may not be play - keep the audio reading.
+    lab = resolve_dog_profile("Labrador Retriever")
+    for cue in ({"eyes_brow": "hard_stare"}, {"mouth_muzzle": "lip_curl_snarl"}, {"tail": "high_stiff"}):
+        intent, _, conf, _, _ = infer_intent_and_confidence(_real_ac(**REAL_PLAY_FIGHT), _wrestle_vis(lab, **cue), lab)
+        assert intent != "play_solicitation", cue
+        assert not any(p.startswith("visual_play_override") for p in conf.penalties)
+
+
+def test_play_wrestle_is_an_accepted_posture_everywhere():
+    from barkgate.providers import VISUAL_CUES_SCHEMA
+    from barkgate.vision import VALID_POSTURE
+
+    assert "play_wrestle" in VALID_POSTURE
+    assert "play_wrestle" in VISUAL_CUES_SCHEMA["properties"]["posture"]["enum"]
