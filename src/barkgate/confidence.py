@@ -59,6 +59,31 @@ def clear_visual_play(vis: VisualCues) -> bool:
         return False
     return vis.posture == "play_wrestle"
 
+# Calm-body override. A dog whining AT someone for food or a door sounds much
+# like a dog crying from distress: long, tonal, high calls a second or so apart.
+# Audio alone can't tell them apart; the body can. A wagging, loose,
+# soft-mouthed dog with no stress cue is asking for something
+# (attention_demand), not distressed. Deliberately narrow, because hiding real
+# distress is the costly mistake: tail, mouth AND posture must all be visible
+# and all relaxed, and any stress cue (pinned ears, worried brow, lip lick,
+# tucked tail, ...) cancels it.
+CALM_TAIL = frozenset({"loose_wag"})
+CALM_MOUTH = frozenset({"relaxed_open", "play_grin"})
+CALM_POSTURE = frozenset({"neutral_loose", "play_bow"})
+STRESS_VISUAL_CUES: dict[str, frozenset[str]] = {
+    "ears": frozenset({"pinned_back"}),
+    "eyes_brow": frozenset({"inner_brow_raise", "whale_eye", "squinting_pain", "hard_stare"}),
+}
+
+
+def clear_visual_calm(vis: VisualCues) -> bool:
+    """True when tail, mouth and posture are all visibly relaxed and no stress/threat cue shows."""
+    for cues in (THREAT_VISUAL_CUES, STRESS_VISUAL_CUES):
+        if any(getattr(vis, ch) in bad for ch, bad in cues.items()):
+            return False
+    return vis.tail in CALM_TAIL and vis.mouth_muzzle in CALM_MOUTH and vis.posture in CALM_POSTURE
+
+
 # Individual visual cues that, on their own, warrant a calm welfare check -
 # mapped to the welfare intent whose note fits them. A single pain squint must
 # never vanish just because other cues outvoted it in the ranking.
@@ -341,18 +366,27 @@ def infer_intent_and_confidence(
     # Visual play override (see clear_visual_play): a growl-like audio reading
     # loses to unmistakable visual play. Scored like partial agreement - capped
     # at 72%, never high_calibrated - because the modalities did disagree.
-    play_override = False
+    # Calm-body override (see clear_visual_calm) works the same way: a distress
+    # reading from the audio loses to a clearly relaxed, wagging body.
+    override_to = None
     if (
         top_intent in GROWL_LIKE_AUDIO_INTENTS
         and ac_top in GROWL_LIKE_AUDIO_INTENTS
         and observable_visual_channels >= 2
         and clear_visual_play(vis)
     ):
-        play_override = True
+        override_to, override_tag = "play_solicitation", "visual_play_override"
+    elif (
+        top_intent == "separation_distress"
+        and ac_top == "separation_distress"
+        and observable_visual_channels >= 3
+        and clear_visual_calm(vis)
+    ):
+        override_to, override_tag = "attention_demand", "calm_body_override"
+    vision_override = override_to is not None
+    if vision_override:
         overridden = top_intent
-        ranked = [("play_solicitation", combined["play_solicitation"])] + [
-            kv for kv in ranked if kv[0] != "play_solicitation"
-        ]
+        ranked = [(override_to, combined[override_to])] + [kv for kv in ranked if kv[0] != override_to]
         top_intent, top_score = ranked[0]
         second_intent, second_score = ranked[1]
         agreement = 0.65
@@ -379,7 +413,7 @@ def infer_intent_and_confidence(
     profile_certainty = round(profile_certainty, 3)
 
     # Margin between top intent and runner-up (none credited after an override).
-    margin = 0.0 if play_override else max(0.0, top_score - second_score)
+    margin = 0.0 if vision_override else max(0.0, top_score - second_score)
     margin_factor = min(1.0, margin / 0.25)
 
     penalties: list[str] = []
@@ -391,8 +425,9 @@ def infer_intent_and_confidence(
         penalties.append(f"occluded_visual_channels({','.join(vis.occluded_channels)})")
     if modality_conflict:
         penalties.append(f"audio_visual_conflict(audio={ac_top},vision={vis_top})")
-    if play_override:
-        penalties.append(f"visual_play_override(audio={overridden},vision=play)")
+    if vision_override:
+        vision_word = "play" if override_to == "play_solicitation" else "calm"
+        penalties.append(f"{override_tag}(audio={overridden},vision={vision_word})")
     elif partial_agreement:
         penalties.append(f"audio_visual_partial_agreement(audio={ac_top},vision={vis_top})")
     if not profile.confirmed:

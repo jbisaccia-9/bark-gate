@@ -27,6 +27,8 @@ Cost controls:
   - Visual cues from live providers are cached in uploads/known/.vision_cache/,
     one entry per clip x provider x model x prompt x repeat. Re-running after a
     scoring-only change makes ZERO live calls. --no-cache forces fresh calls.
+  - --cache-only guarantees zero paid calls: clips with no cached cues fall
+    back offline and are reported as provider failures, not right or wrong.
   - --max-live-calls (default 30) stops the run before it exceeds that many
     paid calls. A full live pass of every clip is clips x providers x repeats.
   - Token usage of the calls actually made is printed and written to the report.
@@ -137,6 +139,8 @@ def main() -> int:
     ap.add_argument("--only", help="comma list of clip ids to run")
     ap.add_argument("--split", choices=("all", "tuning", "heldout", "heldout2", "heldout3", "own"), default="all")
     ap.add_argument("--no-cache", action="store_true", help="ignore cached visual cues and call live providers again")
+    ap.add_argument("--cache-only", action="store_true",
+                    help="re-score from cached visual cues only; a cache miss falls back offline, never a paid call")
     ap.add_argument("--max-live-calls", type=int, default=30, help="abort before making more paid calls than this")
     ap.add_argument("--out", type=Path, default=REPORT, help="report path (default evals/RESULTS_known_answers.md)")
     args = ap.parse_args()
@@ -153,6 +157,10 @@ def main() -> int:
     if args.split != "all":
         clips = [c for c in clips if c["split"] == args.split]
 
+    if args.cache_only and args.no_cache:
+        raise SystemExit("--cache-only and --no-cache contradict each other")
+    if args.cache_only:
+        os.environ["BARKGATE_VISION_CACHE_ONLY"] = "1"
     if args.no_cache:
         os.environ.pop("BARKGATE_VISION_CACHE_DIR", None)
     else:

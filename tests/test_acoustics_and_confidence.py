@@ -438,3 +438,41 @@ def test_low_hound_bay_counts_as_barks(tmp_path: Path):
     ac = analyze_wav(wav, beagle)
     assert ac.bark_count == 3
     assert ac.f0_mean_hz < 250.0
+
+
+# Owner's beagle whining at a grill (own clip), measured features: long, tonal,
+# high, spaced calls - indistinguishable from a distress cry by audio alone.
+REAL_BEGGING = dict(f0_mean_hz=831.4, intonation_contour="rising", hnr_db=11.25, spectral_roughness=0.153, bark_count=10, mean_bark_duration_sec=0.434, inter_bark_interval_sec=1.287, snr_db=15.96, baseline_f0_hz=510, normalized_pitch_z=3.061)
+
+
+def _calm_vis(profile, **overrides):
+    # What both Gemini and Claude reported for the grill clip.
+    cues = {"ears": "relaxed", "eyes_brow": "soft_blinking", "mouth_muzzle": "relaxed_open",
+            "posture": "neutral_loose", "tail": "loose_wag", "frame_sharpness": 0.8, "visible_face_ratio": 0.7}
+    return build_visual_cues({**cues, **overrides}, profile)
+
+
+def test_begging_whines_read_as_distress_without_video():
+    # Audio alone can't tell begging from distress; that's why the body decides.
+    assert _audio_top(REAL_BEGGING, breed="beagle") == "separation_distress"
+
+
+def test_calm_wagging_body_turns_distress_reading_into_attention_demand():
+    beagle = resolve_dog_profile("beagle", age_stage="adult")
+    intent, _, conf, _, _ = infer_intent_and_confidence(_real_ac(**REAL_BEGGING), _calm_vis(beagle), beagle)
+    assert intent == "attention_demand"
+    assert conf.point_pct <= 72.0 and conf.band_label != "high_calibrated"
+    assert any(p.startswith("calm_body_override(audio=separation_distress") for p in conf.penalties)
+
+
+def test_calm_override_never_fires_on_any_stress_cue_or_hidden_body():
+    # Hiding real distress is the expensive mistake: any stress cue, or a body
+    # part we can't see, keeps the distress reading.
+    beagle = resolve_dog_profile("beagle", age_stage="adult")
+    for cue in (
+        {"eyes_brow": "inner_brow_raise"}, {"ears": "pinned_back"}, {"mouth_muzzle": "lip_lick_yawn"},
+        {"tail": "tucked_low"}, {"posture": "crouched_back"}, {"eyes_brow": "whale_eye"},
+        {"posture": "occluded"}, {"tail": "occluded"},
+    ):
+        intent, _, conf, _, _ = infer_intent_and_confidence(_real_ac(**REAL_BEGGING), _calm_vis(beagle, **cue), beagle)
+        assert not any(p.startswith("calm_body_override") for p in conf.penalties), cue

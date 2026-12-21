@@ -479,6 +479,40 @@ def test_vision_cache_reuses_answers_and_misses_on_any_change(tmp_path, monkeypa
     assert len(calls) == 4
 
 
+def test_cache_only_mode_never_makes_a_paid_call(tmp_path, monkeypatch):
+    # Re-scoring old live runs must be free: a hit is reused, a miss falls back
+    # offline instead of calling the provider.
+    from barkgate import providers
+    from barkgate.config import load_config
+
+    frames, ac, prof = _fake_inputs(tmp_path)
+    media = tmp_path / "data" / "clips" / "02-gsd-adult-territorial.wav"
+    monkeypatch.setenv("BARKGATE_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-not-a-real-key")
+    monkeypatch.setenv("BARKGATE_VISION_CACHE_DIR", str(tmp_path / "cache"))
+    calls = []
+
+    def fake_extract(*_a, **_k):
+        calls.append(1)
+        import json
+        return dict(json.loads(_CUES), _usage={"input_tokens": 900, "output_tokens": 80})
+
+    monkeypatch.setattr(providers, "_extract_anthropic", fake_extract)
+    cfg = load_config()
+    run = lambda: providers.extract_visual_cues(media_path=media, keyframes=frames, sidecar={}, acoustics=ac, profile=prof, config=cfg)
+
+    monkeypatch.setenv("BARKGATE_VISION_CACHE_ONLY", "1")
+    _, miss = run()  # nothing cached yet
+    assert calls == [] and miss["egress"] is False
+    assert "cache-only" in miss["fallback_reason"] and miss["used_provider"] == "scripted"
+
+    monkeypatch.delenv("BARKGATE_VISION_CACHE_ONLY")
+    run()  # a normal run fills the cache (one paid call)
+    monkeypatch.setenv("BARKGATE_VISION_CACHE_ONLY", "1")
+    _, hit = run()
+    assert len(calls) == 1 and hit["vision_cache"] == "hit" and hit["egress"] is False
+
+
 def test_no_paid_vision_call_for_a_clip_b1_will_refuse(tmp_path, monkeypatch):
     # Silence / a single breath is refused on B1 whatever the video shows, so
     # paying a live provider to look at it is wasted money.

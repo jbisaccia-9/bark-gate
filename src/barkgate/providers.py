@@ -446,6 +446,11 @@ def extract_visual_cues(
             if cache_file is not None and cache_file.exists():
                 raw = json.loads(cache_file.read_text(encoding="utf-8"))
                 meta.update({"used_provider": used, "vision_cache": "hit"})
+            elif os.environ.get("BARKGATE_VISION_CACHE_ONLY") == "1":
+                # Re-scoring mode: reuse earlier paid answers, never buy new ones.
+                # A miss falls back to the offline path below, and the eval runner
+                # counts it as provider_failed (neither right nor wrong).
+                raise RuntimeError("cache-only run: no cached cues for this clip, so no paid call was made")
             else:
                 raw = call()
                 meta.update({"used_provider": used, "egress": True, "usage": raw.pop("_usage", {})})

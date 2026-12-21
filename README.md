@@ -410,6 +410,30 @@ Gemini 9,788 input / 1,522 output tokens, Claude 10,566 / 210):
   way to say "looking up at a person, food nearby", which is what begging
   looks like.
 
+**Fixed: begging vs distress (calm-body override).** It works like the play
+override. When the audio reads `separation_distress` but the video shows a
+clearly relaxed dog, the call is read as `attention_demand`: whining *at*
+someone for something. "Clearly relaxed" means all of these:
+
+- loose wagging tail, relaxed or play mouth, and a loose or play-bow posture,
+  with all three visible;
+- no stress or threat cue anywhere: pinned ears, a worried inner-brow raise,
+  whale eye, pain squint, lip lick or yawn, tucked tail, crouch, stiff body,
+  hard stare.
+
+It is deliberately narrow, because hiding real distress is the costly
+mistake. Confidence is capped at 72% and never "high", and the packet says the
+override happened (`calm_body_override(...)`).
+
+Re-scored from the cached Gemini and Claude answers (zero paid calls), the
+grill clip is now correct for both, at 72%. Offline it stays
+`separation_distress`, because without video there's no body to read. No
+other clip with cached answers changed. The seeded demo is still 6/6, and all
+counterexamples are still refused. Not yet checked with real video: the two
+real distress clips (`stuck-dog-crying`, `husky-howling-car`). Their cached
+answers predate the pitch fix, so checking them means new paid calls. This
+was fixed after seeing the grill clip, so it is in-sample.
+
 Gaps that remain: greeting is covered only by one litter, and pain, fear
 and resource guarding still have no clips.
 
@@ -425,7 +449,8 @@ python scripts/run_known_answers.py --split heldout3 --out evals/RESULTS_heldout
 
 The runner caches live visual cues in `uploads/known/.vision_cache/`, so
 re-scoring after a scoring-only change makes **zero** paid calls (`--no-cache`
-forces fresh ones). It refuses to make more than `--max-live-calls` (default
+forces fresh ones). `--cache-only` guarantees it: a clip with no cached answer
+falls back offline and counts as a provider failure instead of buying a call. It refuses to make more than `--max-live-calls` (default
 30) paid calls in one run, and prints the calls and tokens it actually used.
 A full uncached live pass costs clips × providers × repeats calls (23 × 2 × 2
 = 92 here), so keep `--repeats` at 1 unless you are measuring consistency.
