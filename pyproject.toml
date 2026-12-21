@@ -18,7 +18,7 @@ dev = ["pytest"]
 live = ["google-genai", "anthropic", "openai"]
 audio = ["numpy"]
 url = ["yt-dlp"]
-mcp = ["mcp"]
+mcp = ["mcp>=1.2,<2"]  # 2.x removed mcp.server.fastmcp
 
 [project.scripts]
 bark-gate = "barkgate.__main__:main"

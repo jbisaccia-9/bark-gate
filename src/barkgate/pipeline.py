@@ -36,7 +36,7 @@ def analyze_clip(
     cfg = config or load_config()
 
     with tempfile.TemporaryDirectory(prefix="barkgate_run_") as tmp:
-        manifest, wav_path, keyframes, sidecar = extract_media_and_audio(
+        manifest, wav_path, keyframes, sidecar, upload_path = extract_media_and_audio(
             media_path=media_path,
             safe_relpath=safe_relpath,
             work_dir=Path(tmp),
@@ -74,6 +74,7 @@ def analyze_clip(
         acoustics = analyze_wav(wav_path, profile)
         vision, provider_meta = extract_visual_cues(
             media_path=media_path,
+            upload_path=upload_path,
             keyframes=keyframes,
             sidecar=sidecar,
             acoustics=acoustics,

@@ -14,7 +14,7 @@ Thanks for considering a contribution. This repo is part of a small family of "-
 1. Fork the repo and clone your fork.
 2. Follow the offline Quickstart in `README.md` — no API keys or external services needed.
 3. Run `pytest`, the demo, `check-dir` on the counterexamples, `python scripts/make_results.py`, and `python scripts/build_site.py` before opening a PR (a test fails if `docs/index.html` is stale).
-4. Install the push guard once per clone: `cp scripts/prepush_guard.sh .git/hooks/pre-push && chmod +x .git/hooks/pre-push`. It blocks pushes containing secret patterns or tracked `.env`/IDE files (deliberate test keys must contain `FAKE`).
+4. Install the push guard once per clone: `cp scripts/prepush_guard.sh .git/hooks/pre-push && chmod +x .git/hooks/pre-push`. It blocks pushes where any commit contains secret patterns, recordings, or `.env`/IDE files (deliberate test keys must contain `FAKE`). Git uses the copy, so copy it again whenever `scripts/prepush_guard.sh` changes. CI runs the same scan over the full history.
 5. Open a PR against `main`. Small, focused PRs are easier to review than large ones.
 
 ## Code of conduct
