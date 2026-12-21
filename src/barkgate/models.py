@@ -88,6 +88,8 @@ class AcousticFeatures:
     baseline_f0_hz: float
     normalized_pitch_z: float
     normalization_applied: bool = True
+    # Bursts set aside as a human voice (owner talking/laughing), not the dog.
+    excluded_voice_bursts: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

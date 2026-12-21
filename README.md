@@ -361,6 +361,35 @@ re-run: their pitch values shifted, so their cached cues no longer match and
 re-running would mean paid calls. This was fixed after seeing `heldout3`, so
 its numbers aren't clean any more either.
 
+**Added: human-voice filter (partial fix for the pugs).** Owners talk and
+laugh over their dogs. Before scoring, each sound burst is now checked. A
+burst is set aside as a person when all three hold:
+
+- its pitch is below 300 Hz and below half of what this dog's profile
+  expects;
+- it is harmonic, like voiced speech (HNR ≥ 3 dB);
+- it has at least 3 voiced frames.
+
+Set-aside bursts don't count as barks and don't feed pitch, contour or
+cadence. The packet records how many there were (`excluded_voice_bursts`), and
+the evidence lists them.
+
+- **What it can't do:** a big dog barks in the same 150–300 Hz range as a
+  person talks. For a German Shepherd (expected ~245 Hz) the cutoff falls to
+  ~122 Hz, so in practice the filter only acts for small dogs and puppies.
+- **Growls are always kept.** They are low but rough (HNR below 3 dB). A
+  0 dB bar was tried: it removed more voice, but it would also hide a small
+  dog's rough growl. Missing a warning growl is worse than keeping some voice.
+- **Result on the pugs:** it removes 11 of 59 and 25 of 69 bursts, but both
+  clips still score `territorial_alert` offline. Many of the low bursts are
+  breathy (HNR 0–3 dB), and what's left still reads low and rough. Pushing
+  the thresholds until these two clips flip would just be fitting to them.
+  Video is still what rescues these clips.
+- **Nothing else changed.** All 31 clips give the same intent as before, the
+  seeded demo is 6/6, and all counterexamples are still refused. Live results
+  were not re-run: the changed audio features invalidate cached cues, so a
+  re-run would cost money.
+
 Gaps that remain: greeting is covered only by one litter, and pain, fear
 and resource guarding still have no clips.
 
