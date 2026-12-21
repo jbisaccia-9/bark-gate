@@ -8,7 +8,7 @@ Generated 2026-12-21 by `scripts/make_results.py` - every block below is capture
 
 ```
 ................................................................         [100%]
-64 passed in 6.05s
+64 passed in 5.55s
 ```
 
 ## Seed the synthetic multi-breed corpus

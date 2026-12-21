@@ -16,9 +16,10 @@ What it does, per clip:
 Every clip has a split. "tuning" clips were looked at while fixing the scorer,
 so their numbers are in-sample. "heldout" clips were labelled and committed
 before their first run, but later fixes were made after seeing them, so they
-are no longer clean; neither is "heldout2". "heldout3" clips were labelled and
-committed BEFORE any provider ran on them and are the current honest numbers. The report keeps the
-splits apart.
+are no longer clean; the same goes for "heldout2", "heldout3" and "own".
+"heldout4" (the owner's clips, under uploads/own/) was labelled after the
+scoring rules were frozen and has never been tuned on: it is the clean test.
+The report keeps the splits apart.
 
 It writes evals/RESULTS_known_answers.md (generated - don't hand-edit).
 Live providers cost money and are non-deterministic, so this is NOT run in CI.
@@ -274,16 +275,16 @@ def _write_report(rows: list[dict], providers: list[str], args, clips: list[dict
         "",
         "## Summary (scored clips only)",
         "",
-        "`tuning` = in-sample (the scorer was fixed while looking at these). `heldout` = labelled before",
-        "its first run, but later fixes were made after seeing it, so it is no longer clean; the same now",
-        "applies to `heldout2`. `heldout3` = labelled and committed before any run, never tuned on - read",
-        "this row first.",
+        "`heldout4` = the owner's own clips, labelled and committed after the scoring rules were frozen and",
+        "never tuned on - **read this row first**. Every other split is contaminated: `tuning` is",
+        "in-sample, and `heldout`, `heldout2`, `heldout3` and `own` were each labelled before their first",
+        "run but had fixes made after seeing them.",
         "",
         "| provider | split | correct runs | provider failures | clips fully consistent |",
         "|---|---|---|---|---|",
     ]
     for prov in dict.fromkeys(r["provider"] for r in rows):
-        for split in ("heldout3", "heldout2", "heldout", "tuning"):
+        for split in ("heldout4", "own", "heldout3", "heldout2", "heldout", "tuning"):
             scored = [r for r in rows if r["provider"] == prov and r["scored"] and r["split"] == split]
             if not scored:
                 continue
