@@ -455,6 +455,40 @@ them.
 bark-gate has no prey/chase intent. Those clips use `territorial_alert` as the
 closest fit, at medium label confidence. Still no greeting clip.
 
+**First (and only) run, rules frozen:** 1 repeat, 12 paid calls, about 9
+cents. Gemini used 22,706 input / 4,478 output tokens; Claude 30,781 / 654.
+
+| clip | offline | Gemini 3.8 Flash | Claude Sonnet 5.5 |
+|---|---|---|---|
+| chases departing car | ✅ attention | ✅ attention 48% | ✅ attention 68% |
+| balcony barking | ❌ attention | ✅ territorial 45% | ❌ attention 68% |
+| bays at cat | ❌ attention | ⚪ abstained (44%) | ⚪ abstained (44%) |
+| plays with Shepherd | ❌ attention | ❌ attention **85%** | ❌ attention 72% |
+| bays at squirrel | ✅ territorial | ✅ territorial 67% | ✅ territorial 65% |
+| guards chew | ❌ territorial | ❌ territorial 60% | ❌ territorial 60% |
+| **total** | **2/6** | **3/6** | **2/6** |
+
+These are the honest numbers: about half right on unseen clips of one dog.
+What the misses show:
+
+- **Play vs asking.** The dog-park barks are spaced, so the audio reads
+  "attention". The relaxed body also votes attention, so both channels agree
+  and Gemini is **85% confident and wrong**. This is the worst kind of miss.
+  It shows that full agreement between two weak signals is not real
+  certainty.
+- **The guarding growl.** Gemini saw the full guarding picture: pinned ears,
+  hard stare, lip curl, hunched body, tucked tail. Claude saw a relaxed dog,
+  so the two models disagree about the same frames. The low, rough growl
+  reads `territorial_alert`, and even Gemini's strong guarding cues didn't
+  overturn it. The welfare cap did hold confidence to 60%.
+- **The cat (a safe failure).** It was a noisy night recording (SNR under
+  10 dB), and the long bays were chopped into 27 short bursts. Both providers
+  ended `uncertain_inconclusive`: no claim rather than a wrong one.
+- **The squirrel.** The camera was on the squirrel, so all five visual
+  channels were occluded. Audio alone got it right.
+- **Balcony.** The two models saw different bodies (stiff vs loose), which
+  shows how much the result depends on the vision model.
+
 Gaps that remain: greeting is covered only by one litter, and pain, fear
 and resource guarding still have no clips.
 
